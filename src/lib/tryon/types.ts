@@ -80,6 +80,8 @@ export type TryonState = {
   wornChest: [number, number] | null;
   wornWaist: [number, number] | null;
   wornHip: [number, number] | null;
+  /** The product photo is being worn instead of the 3D piece: hide the 3D wig, hat or glasses. */
+  photoFit?: boolean;
 };
 
 export type MeasureSource = "live-scan" | "height-prior";

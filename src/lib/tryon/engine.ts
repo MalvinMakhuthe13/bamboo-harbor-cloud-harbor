@@ -85,8 +85,10 @@ export function startEngine(opts: {
   getState: () => TryonState;
   onMetrics: (metrics: LiveMetrics) => void;
   onStatus: (status: string) => void;
+  /** Face-mesh landmarks (normalised to the video) every frame a face is seen; null when lost. */
+  onFace?: (landmarks: { x: number; y: number; z: number }[] | null) => void;
 }): EngineHandle {
-  const { stage, video, canvas, getState, onMetrics, onStatus } = opts;
+  const { stage, video, canvas, getState, onMetrics, onStatus, onFace } = opts;
 
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -396,6 +398,7 @@ export function startEngine(opts: {
           const res = faceLandmarker.detectForVideo(video, nextStamp());
           const matrix = res.facialTransformationMatrixes?.[0];
           const marks = res.faceLandmarks?.[0];
+          onFace?.(marks ?? null);
           if (matrix && marks) {
             const m = new THREE.Matrix4().fromArray(matrix.data);
             const sc = new THREE.Vector3();
@@ -595,9 +598,9 @@ export function startEngine(opts: {
     bust.visible = !cameraOn;
     occ.visible = true;
 
-    capGroup.visible = state.category === "wig";
-    hat.visible = state.category === "hat";
-    glasses.visible = state.category === "glasses";
+    capGroup.visible = state.category === "wig" && !state.photoFit;
+    hat.visible = state.category === "hat" && !state.photoFit;
+    glasses.visible = state.category === "glasses" && !state.photoFit;
     earringL.visible = state.category === "earrings";
     earringR.visible = state.category === "earrings";
     ring.visible = state.category === "ring" && (!cameraOn || handCount > 0);
@@ -673,7 +676,7 @@ export function startEngine(opts: {
     capGroup.quaternion.copy(headQuat);
     capGroup.scale.setScalar(size);
     cap.position.y = 5.6 + state.wigLift / Math.max(size, 0.4);
-    cap.visible = state.category === "wig";
+    cap.visible = state.category === "wig" && !state.photoFit;
 
     occ.position.copy(headPos);
     occ.quaternion.copy(headQuat);
@@ -684,7 +687,7 @@ export function startEngine(opts: {
     tmp.set(0, 8.2 + state.wigLift, -0.4).applyQuaternion(headQuat).add(headPos);
     hat.position.copy(tmp);
 
-    if (state.category !== "wig") {
+    if (state.category !== "wig" || state.photoFit) {
       for (const strand of strands) strand.mesh.visible = false;
       sectionNow = 0;
       return;

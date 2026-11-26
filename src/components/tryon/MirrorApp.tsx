@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Nav } from "@/components/site/Nav";
 import { CATEGORY_LABEL, CATEGORY_ORDER, findProduct } from "@/lib/tryon/catalog";
 import type { EngineHandle } from "@/lib/tryon/engine";
+import { fetchProductImage } from "@/lib/tryon/image-proxy";
 import { matchSize, priorFromHeight } from "@/lib/tryon/math";
+import { fitKindFor, type Hairline, type P } from "@/lib/tryon/photo-fit";
+import { drawPiece, hairlineFrom, prepareFromUrl, stillLandmarks, type Prepared } from "@/lib/tryon/photo-layer";
 import { trackedShopUrl } from "@/lib/tryon/referral";
 import { useWardrobe } from "@/lib/tryon/store";
 import type {
@@ -27,6 +30,21 @@ const WIG_STYLES: WigStyle[] = ["straight", "bob", "braids"];
 const NAIL_SHAPES: NailShape[] = ["almond", "square", "stiletto"];
 
 type Shot = { url: string; productName: string };
+type Still = { photo: HTMLCanvasElement; lm: P[]; hairline: Hairline };
+
+const SAMPLES = [
+  { id: "a", label: "Sample A", src: "/people/shopper-a.jpg" },
+  { id: "b", label: "Sample B", src: "/people/shopper-b.jpg" },
+];
+
+async function fetchRemote(url: string): Promise<string | null> {
+  try {
+    const res = await fetchProductImage({ data: { url } });
+    return res.ok ? res.dataUrl : null;
+  } catch {
+    return null;
+  }
+}
 
 export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const { data, commit } = useWardrobe();
@@ -35,6 +53,12 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<EngineHandle | null>(null);
   const stateRef = useRef<TryonState | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const stillRef = useRef<HTMLCanvasElement>(null);
+  const lmRef = useRef<P[] | null>(null);
+  const preparedRef = useRef<Prepared | null>(null);
+  const photoOnRef = useRef(false);
+  const tweakRef = useRef({ lift: 0, size: 1 });
 
   const [activeId, setActiveId] = useState(initialProductId ?? "");
   const [filter, setFilter] = useState<Category | "all">("all");
@@ -53,6 +77,10 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const [sway, setSway] = useState(0.55);
   const [wigLift, setWigLift] = useState(0);
   const [chosenSize, setChosenSize] = useState<string | null>(null);
+  const [usePhoto, setUsePhoto] = useState(true);
+  const [fitSize, setFitSize] = useState(1);
+  const [photoState, setPhotoState] = useState<"none" | "loading" | "ready" | "failed">("none");
+  const [still, setStill] = useState<Still | null>(null);
 
   // Reset the look controls whenever a different piece goes on.
   useEffect(() => {
@@ -61,6 +89,29 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
     setNailShape(product.nailShape ?? "almond");
     setChosenSize(null);
   }, [product.id, product.color, product.style, product.nailShape]);
+
+  // Head pieces with a photo are worn as the photo itself: cut out and fitted to the face.
+  const fitKind = product.image ? fitKindFor(product.category) : null;
+  useEffect(() => {
+    preparedRef.current = null;
+    if (!fitKind || !product.image) {
+      setPhotoState("none");
+      return;
+    }
+    let live = true;
+    setPhotoState("loading");
+    void prepareFromUrl(product.id, product.image, fitKind, fetchRemote).then((prepared) => {
+      if (!live) return;
+      preparedRef.current = prepared;
+      setPhotoState(prepared ? "ready" : "failed");
+    });
+    return () => {
+      live = false;
+    };
+  }, [product.id, product.image, fitKind]);
+  const photoOn = Boolean(fitKind && usePhoto && photoState === "ready");
+  photoOnRef.current = photoOn;
+  tweakRef.current = { lift: wigLift * 3, size: fitSize };
 
   const body = metrics?.body ?? priorFromHeight(data.heightCm, data.headCircCm);
   const fit: FitResult | null = useMemo(
@@ -99,6 +150,8 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
     wornChest: worn?.chest ?? null,
     wornWaist: worn?.waist ?? null,
     wornHip: worn?.hip ?? null,
+    // The photo needs a real face to sit on; until one is seen the 3D piece stays on.
+    photoFit: photoOn && camOn && Boolean(metrics?.face),
   };
 
   useEffect(() => {
@@ -119,6 +172,10 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
           getState: () => stateRef.current as TryonState,
           onMetrics: (next) => setMetrics(next),
           onStatus: (next) => setStatus(next),
+          onFace: (marks) => {
+            const v = videoRef.current;
+            lmRef.current = marks && v?.videoWidth ? marks.map((p) => ({ x: p.x * v.videoWidth, y: p.y * v.videoHeight })) : null;
+          },
         });
         engineRef.current = handle;
       })
@@ -131,6 +188,84 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
       engineRef.current = null;
     };
   }, []);
+
+  // Live photo layer: follows the face every frame, finds the hairline every few frames.
+  useEffect(() => {
+    let raf = 0;
+    let frame = 0;
+    let hairline: Hairline | null = null;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const ov = overlayRef.current;
+      const three = canvasRef.current;
+      const video = videoRef.current;
+      if (!ov || !three || !video) return;
+      const g = ov.getContext("2d");
+      if (!g) return;
+      // Sit exactly where the 3D layer sits (the engine cover-fits it to the video).
+      for (const key of ["left", "top", "width", "height"] as const) {
+        if (ov.style[key] !== three.style[key]) ov.style[key] = three.style[key];
+      }
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const lm = lmRef.current;
+      const prepared = preparedRef.current;
+      if (!vw || !vh || !photoOnRef.current || !lm || !prepared) {
+        if (ov.width) g.clearRect(0, 0, ov.width, ov.height);
+        hairline = null;
+        return;
+      }
+      if (ov.width !== vw || ov.height !== vh) {
+        ov.width = vw;
+        ov.height = vh;
+      }
+      if (!hairline || frame++ % 6 === 0) hairline = hairlineFrom(video, vw, vh, lm);
+      g.clearRect(0, 0, vw, vh);
+      drawPiece(g, prepared, lm, hairline, tweakRef.current);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // Still photo: redraw whenever the piece or the fit changes.
+  useEffect(() => {
+    const c = stillRef.current;
+    if (!still || !c) return;
+    c.width = still.photo.width;
+    c.height = still.photo.height;
+    const g = c.getContext("2d");
+    if (!g) return;
+    g.drawImage(still.photo, 0, 0);
+    if (photoOn && preparedRef.current) drawPiece(g, preparedRef.current, still.lm, still.hairline, { lift: wigLift * 3, size: fitSize });
+  }, [still, photoOn, photoState, product.id, wigLift, fitSize]);
+
+  async function useStill(src: string | File) {
+    setError(null);
+    try {
+      const img = new Image();
+      const url = typeof src === "string" ? src : URL.createObjectURL(src);
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("photo"));
+        img.src = url;
+      });
+      const k = Math.min(1, 960 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k);
+      c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+      setStatus("Finding the face…");
+      const lm = await stillLandmarks(c);
+      if (!lm) {
+        setError("No face found in that photo. (The face finder downloads once, so the first try needs internet.)");
+        return;
+      }
+      setStill({ photo: c, lm, hairline: hairlineFrom(c, c.width, c.height, lm) });
+      setStatus("Your photo. Tap a hat, wig or glasses.");
+    } catch {
+      setError("That photo could not be opened.");
+    }
+  }
 
   async function openCamera() {
     setError(null);
@@ -175,6 +310,12 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   function snapshot() {
     const video = videoRef.current;
     const canvas = canvasRef.current;
+    if (still && stillRef.current) {
+      const c = stillRef.current;
+      setShot({ url: c.toDataURL("image/jpeg", 0.9), productName: product.name });
+      log("snapshot", product, wornLabel);
+      return;
+    }
     if (!canvas) return;
     // Wait for the engine's next render so the WebGL buffer still holds the frame.
     requestAnimationFrame(() => {
@@ -194,6 +335,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
         fctx.fillRect(0, 0, w, h);
       }
       fctx.drawImage(canvas, 0, 0, w, h);
+      if (camOn && photoOn && overlayRef.current?.width) fctx.drawImage(overlayRef.current, 0, 0, w, h);
 
       // The 3D layer is cover-fitted and overflows the frame; keep only what the shopper saw.
       const stage = stageRef.current?.getBoundingClientRect();
@@ -281,6 +423,11 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                 playsInline
               />
               <canvas ref={canvasRef} className="absolute" />
+              <canvas ref={overlayRef} className="pointer-events-none absolute" />
+              {still && (
+                // The stage is mirrored for the live camera; a photo is shown the right way round.
+                <canvas ref={stillRef} className="absolute inset-0 h-full w-full scale-x-[-1] bg-ink object-contain" />
+              )}
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -309,6 +456,36 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                 </span>
               )}
             </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-ink-muted">No camera? Try on a photo:</span>
+              <label className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line/40 px-4">
+                Upload a selfie
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void useStill(f);
+                  }}
+                />
+              </label>
+              {SAMPLES.map((s) => (
+                <button key={s.id} type="button" className="min-h-10 rounded-full border border-line/40 px-4" onClick={() => void useStill(s.src)}>
+                  {s.label}
+                </button>
+              ))}
+              {still && (
+                <button type="button" className="min-h-10 rounded-full bg-ink px-4 text-paper" onClick={() => setStill(null)}>
+                  Back to live
+                </button>
+              )}
+            </div>
+            {still && !fitKind && (
+              <p className="mt-2 text-sm text-ink-muted">On a photo you can try hats, wigs and glasses. The live camera does everything.</p>
+            )}
             {error ? (
               <p className="mt-3 text-sm text-clay">{error}</p>
             ) : (
@@ -376,11 +553,48 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
 
             <div className="space-y-3">
               <h3 className="text-sm font-semibold">Adjust the look</h3>
+              {fitKind && (
+                <div className="space-y-3 rounded-2xl border border-line/30 p-3">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setUsePhoto(true)}
+                      className={`min-h-10 flex-1 rounded-full border px-3 text-sm ${usePhoto ? "border-ink bg-ink text-paper" : "border-line/40"}`}
+                    >
+                      Product photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUsePhoto(false)}
+                      className={`min-h-10 flex-1 rounded-full border px-3 text-sm ${!usePhoto ? "border-ink bg-ink text-paper" : "border-line/40"}`}
+                    >
+                      3D model
+                    </button>
+                  </div>
+                  {usePhoto && photoState === "loading" && <p className="text-xs text-ink-muted">Cutting the product out of its photo…</p>}
+                  {usePhoto && photoState === "failed" && (
+                    <p className="text-xs text-clay">This photo could not be cut out (busy background?). Showing the 3D model instead.</p>
+                  )}
+                  {photoOn && (
+                    <>
+                      <Slider label="Hairline (up − / down +)" min={-3} max={3} step={0.1} value={wigLift} onChange={setWigLift} />
+                      <Slider label="Size" min={0.8} max={1.25} step={0.01} value={fitSize} onChange={setFitSize} />
+                      <p className="text-xs text-ink-muted">
+                        {product.category === "wig"
+                          ? "The wig's hairline is matched to yours. Your face always stays visible."
+                          : product.category === "hat"
+                            ? "The band sits on your hairline, sized to your head."
+                            : "Centred on your eyes, sized to your face."}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
               <label className="flex items-center justify-between gap-3 text-sm">
                 Colour
                 <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-9 w-14" />
               </label>
-              {product.category === "wig" && (
+              {product.category === "wig" && !photoOn && (
                 <>
                   <div className="flex flex-wrap gap-2">
                     {WIG_STYLES.map((item) => (
@@ -398,7 +612,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                   </div>
                   <Slider label="Length" min={0.5} max={1.8} step={0.05} value={hairLength} onChange={setHairLength} />
                   <Slider label="Movement" min={0} max={1} step={0.05} value={sway} onChange={setSway} />
-                  <Slider label="Hairline" min={-2} max={2} step={0.1} value={wigLift} onChange={setWigLift} />
+                  {!photoOn && <Slider label="Hairline" min={-2} max={2} step={0.1} value={wigLift} onChange={setWigLift} />}
                 </>
               )}
               {product.category === "nails" && (

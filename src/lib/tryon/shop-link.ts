@@ -103,7 +103,7 @@ function normalise(raw: string): string {
   return url.toString();
 }
 
-function assertPublic(raw: string) {
+export function assertPublic(raw: string) {
   const host = new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
     host === "localhost" ||

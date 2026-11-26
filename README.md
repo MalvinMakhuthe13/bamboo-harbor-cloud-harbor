@@ -22,6 +22,19 @@ Open **Mirror**, allow the camera, then tap a piece. Pinch hair or a necklace be
 - `/spaces` — homes and cars: repaint walls or a car, new fabric on curtains, sofas and seats, furniture and rims at real size, gap checks, paint litres, 3D/AR at true scale
 - `/science` — the fit maths
 
+## Wear the product photo (hats, wigs, glasses)
+
+Tap any hat, wig or pair of glasses — including one pasted from another shop on the Rail — and the product's own photo goes on, not a generic model (`src/lib/tryon/photo-fit.ts`, `photo-layer.ts`):
+
+- The product is cut out of its photo (plain shop backdrops), lenses are made see-through.
+- Wigs on mannequin heads: the mannequin is removed and only the hair is kept. The top of the face opening is the wig's hairline.
+- The shopper's **own hairline** is found every few frames by walking up the forehead from the face tracker until skin turns into hair — it works on dark skin with dark hair.
+- Wigs: the wig's hairline is put on the shopper's hairline, sized to their head, and the face is always cut back out so hair frames it. Hats: the band sits on the hairline. Glasses: centred on the eyes.
+- Hairline and size sliders for fine-tuning; "3D model" switch to go back to the physics piece.
+- Works live, and on a still photo (upload a selfie or a sample shopper) when there is no camera.
+- Photos from other sites are fetched through `image-proxy.ts` so their pixels can be read.
+- Best results: product photographed front-on on a plain background.
+
 ## Spaces (homes and cars)
 
 `src/lib/spaces/` — framework-free and tested (`npm test` runs `spaces.test.ts`):
