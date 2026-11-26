@@ -87,8 +87,10 @@ export function startEngine(opts: {
   onStatus: (status: string) => void;
   /** Face-mesh landmarks (normalised to the video) every frame a face is seen; null when lost. */
   onFace?: (landmarks: { x: number; y: number; z: number }[] | null) => void;
+  /** Body landmarks (normalised, with visibility) whenever the pose tracker runs. */
+  onPose?: (landmarks: { x: number; y: number; z: number; visibility?: number }[] | null) => void;
 }): EngineHandle {
-  const { stage, video, canvas, getState, onMetrics, onStatus, onFace } = opts;
+  const { stage, video, canvas, getState, onMetrics, onStatus, onFace, onPose } = opts;
 
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -439,6 +441,7 @@ export function startEngine(opts: {
               poseImageHold = res.landmarks[0];
               poseSeen = now;
             }
+            onPose?.(res.landmarks?.[0] ?? null);
             res.close?.();
           } catch {
             poseSeen = 0;
@@ -605,7 +608,7 @@ export function startEngine(opts: {
     earringR.visible = state.category === "earrings";
     ring.visible = state.category === "ring" && (!cameraOn || handCount > 0);
     watch.visible = state.category === "watch" && (!cameraOn || handCount > 0);
-    shirt.visible = state.category === "shirt" && (!cameraOn || poseOn);
+    shirt.visible = state.category === "shirt" && (!cameraOn || poseOn) && !state.photoFit;
     sleeveL.visible = shirt.visible;
     sleeveR.visible = shirt.visible;
     const pantsOn = state.category === "pants" && (!cameraOn || poseOn);

@@ -15,7 +15,57 @@ import {
   type ProductFit,
 } from "@/lib/tryon/photo-fit";
 
+import { prepareGarment, type GarmentFit, type PosePoint } from "@/lib/tryon/garment";
+
 export type Prepared = { fit: ProductFit; art: HTMLCanvasElement };
+export type PreparedGarment = { fit: GarmentFit; art: HTMLCanvasElement; parts: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] };
+
+const garments = new Map<string, Promise<PreparedGarment | null>>();
+
+/** Cut a flat-lay top out of its photo and read its collar, shoulders and sleeves. */
+export function prepareGarmentFromUrl(key: string, src: string, fetchRemote?: (url: string) => Promise<string | null>): Promise<PreparedGarment | null> {
+  const hit = garments.get(key);
+  if (hit) return hit;
+  const job = (async () => {
+    let url = src;
+    if (/^https?:\/\//.test(src) && new URL(src, location.href).origin !== location.origin && fetchRemote) {
+      const data = await fetchRemote(src);
+      if (!data) return null;
+      url = data;
+    }
+    const img = await loadImage(url);
+    const k = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k));
+    const h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    if (!g) return null;
+    g.drawImage(img, 0, 0, w, h);
+    const pixels = g.getImageData(0, 0, w, h);
+    const fit = prepareGarment({ data: pixels.data, width: w, height: h });
+    if (!fit) return null;
+    const art = document.createElement("canvas");
+    art.width = w;
+    art.height = h;
+    const rgba = maskedRGBA({ data: pixels.data, width: w, height: h }, fit.mask);
+    art.getContext("2d")?.putImageData(new ImageData(rgba, w, h), 0, 0);
+    // Body and each sleeve on their own canvas, so a sleeve can swing with its arm.
+    const parts = [1, 2, 3].map((id) => {
+      const c2 = document.createElement("canvas");
+      c2.width = w;
+      c2.height = h;
+      const d = new Uint8ClampedArray(rgba);
+      for (let i = 0; i < w * h; i++) if (fit.part[i] !== id) d[i * 4 + 3] = 0;
+      c2.getContext("2d")?.putImageData(new ImageData(d, w, h), 0, 0);
+      return c2;
+    }) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement];
+    return { fit, art, parts };
+  })().catch(() => null);
+  garments.set(key, job);
+  return job;
+}
 
 const cache = new Map<string, Promise<Prepared | null>>();
 
@@ -129,6 +179,39 @@ export function drawPiece(ctx: CanvasRenderingContext2D, prepared: Prepared, lm:
 }
 
 let scratch: HTMLCanvasElement | null = null;
+
+const POSE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+type PoseDetector = { detect: (img: HTMLCanvasElement) => { landmarks?: { x: number; y: number; visibility?: number }[][] } };
+let poseDetector: Promise<PoseDetector | null> | null = null;
+
+/** Body landmarks (pixels) in a still photo, or null. A test hook can stand in for the model. */
+export async function stillPose(photo: HTMLCanvasElement): Promise<PosePoint[] | null> {
+  const hook = (globalThis as { __isibukoStillPose?: (c: HTMLCanvasElement) => PosePoint[] | null }).__isibukoStillPose;
+  if (hook) return hook(photo);
+  if (!poseDetector) {
+    poseDetector = (async () => {
+      try {
+        const vision = await import("@mediapipe/tasks-vision");
+        const fileset = await vision.FilesetResolver.forVisionTasks(WASM);
+        return (await vision.PoseLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: POSE_MODEL },
+          runningMode: "IMAGE",
+          numPoses: 1,
+        })) as unknown as PoseDetector;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  const d = await poseDetector;
+  if (!d) {
+    poseDetector = null;
+    return null;
+  }
+  const marks = d.detect(photo).landmarks?.[0];
+  return marks ? marks.map((p) => ({ x: p.x * photo.width, y: p.y * photo.height, visibility: p.visibility })) : null;
+}
 
 // ---------- faces in still photos ----------
 

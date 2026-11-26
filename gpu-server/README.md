@@ -29,7 +29,7 @@ are all non-commercial.
 
 1. Build and push the image:
    ```
-   docker build -t <you>/isibuko-render .
+   docker build -f gpu-server/Dockerfile -t <you>/isibuko-render .   # from the repo root
    docker push <you>/isibuko-render
    ```
 2. RunPod, then Serverless, then New Endpoint:
@@ -50,6 +50,13 @@ Then set `ISIBUKO_GPU_URL=https://<pod-url>` and the same `ISIBUKO_GPU_KEY` in t
 - At about $0.0003–0.0006 per GPU-second, that is roughly **R0.03–0.06 per render**.
 - Decart's live try-on is $0.02 per second, about R22 per minute, per shopper.
 - Cold starts (the first render after idle) take 1–2 min unless the weights are baked in. The Dockerfile bakes them; `BAKE=0` skips that.
+
+## ISIBUKO AI (our own model)
+
+`training/isibuko-ai/` trains our own try-on model. It re-implements the CatVTON method on a
+base we may use commercially, using our own pairs. To serve it, mount the weights and set
+`ENGINE=isibuko` and `ISIBUKO_WEIGHTS=/models/isibuko-ai/attn-latest.safetensors`. If it fails to
+load, renders fall back to Qwen.
 
 ## Settings
 

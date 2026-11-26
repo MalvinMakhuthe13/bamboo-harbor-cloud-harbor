@@ -5,8 +5,9 @@ import type { EngineHandle } from "@/lib/tryon/engine";
 import { fetchProductImage } from "@/lib/tryon/image-proxy";
 import { matchSize, priorFromHeight } from "@/lib/tryon/math";
 import { fitKindFor, type Hairline, type P } from "@/lib/tryon/photo-fit";
-import { LiveRenderer, personalPiece, pieceFromProduct, type Piece } from "@/lib/tryon/live-render";
-import { hairlineFrom, prepareFromUrl, stillLandmarks, type Prepared } from "@/lib/tryon/photo-layer";
+import { LiveRenderer, personalPiece, pieceFromProduct, type GarmentPiece, type Piece } from "@/lib/tryon/live-render";
+import type { PosePoint } from "@/lib/tryon/garment";
+import { hairlineFrom, prepareFromUrl, prepareGarmentFromUrl, stillLandmarks, stillPose, type Prepared } from "@/lib/tryon/photo-layer";
 import { addedRegion } from "@/lib/tryon/realism-core";
 import { seeItReal } from "@/lib/tryon/see-real";
 import { LiveSegmenter, segmentStill, type Labels } from "@/lib/tryon/segment";
@@ -36,7 +37,7 @@ const WIG_STYLES: WigStyle[] = ["straight", "bob", "braids"];
 const NAIL_SHAPES: NailShape[] = ["almond", "square", "stiletto"];
 
 type Shot = { url: string; productName: string; real?: RealShot };
-type Still = { photo: HTMLCanvasElement; lm: P[]; hairline: Hairline; labels?: Labels | null };
+type Still = { photo: HTMLCanvasElement; lm: P[] | null; hairline: Hairline | null; labels?: Labels | null; pose?: PosePoint[] | null };
 /** A photoreal render, with what is needed to wear its new hair or hat live. */
 type RealShot = { before: HTMLCanvasElement; after: HTMLCanvasElement; lm: P[]; productId: string; category: string; ms: number };
 
@@ -98,7 +99,10 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   /** Personal pieces made from photoreal renders, by product id. */
   const personalRef = useRef(new Map<string, Piece>());
   const pieceRef = useRef<Piece | null>(null);
+  const garmentRef = useRef<GarmentPiece | null>(null);
+  const poseRef = useRef<PosePoint[] | null>(null);
   const lookRef = useRef({ hairLength: 1, motion: 1 });
+  const garmentTweakRef = useRef({ size: 1, length: 1 });
 
   const [activeId, setActiveId] = useState(initialProductId ?? "");
   const [filter, setFilter] = useState<Category | "all">("all");
@@ -119,6 +123,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const [chosenSize, setChosenSize] = useState<string | null>(null);
   const [usePhoto, setUsePhoto] = useState(true);
   const [fitSize, setFitSize] = useState(1);
+  const [garmentLength, setGarmentLength] = useState(1);
   const [photoState, setPhotoState] = useState<"none" | "loading" | "ready" | "failed">("none");
   const [still, setStill] = useState<Still | null>(null);
   const [real, setReal] = useState<"idle" | "working" | "off" | "error">("idle");
@@ -135,30 +140,45 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
 
   // Head pieces with a photo are worn as the photo itself: cut out and fitted to the face.
   const fitKind = product.image ? fitKindFor(product.category) : null;
+  // Tops with a flat-lay photo are worn as that photo, fitted and skinned to the body.
+  const isGarment = Boolean(product.image && product.category === "shirt");
   useEffect(() => {
     preparedRef.current = null;
-    if (!fitKind || !product.image) {
+    garmentRef.current = null;
+    if ((!fitKind && !isGarment) || !product.image) {
       setPhotoState("none");
       return;
     }
     let live = true;
     setPhotoState("loading");
-    void prepareFromUrl(product.id, product.image, fitKind, fetchRemote).then((prepared) => {
-      if (!live) return;
-      preparedRef.current = prepared;
-      setPhotoState(prepared ? "ready" : "failed");
-    });
+    if (isGarment) {
+      void prepareGarmentFromUrl(product.id, product.image, fetchRemote).then((g) => {
+        if (!live) return;
+        garmentRef.current = g ? { key: product.id, art: g.art, fit: g.fit, parts: g.parts } : null;
+        setPhotoState(g ? "ready" : "failed");
+      });
+    } else if (fitKind) {
+      void prepareFromUrl(product.id, product.image, fitKind, fetchRemote).then((prepared) => {
+        if (!live) return;
+        preparedRef.current = prepared;
+        setPhotoState(prepared ? "ready" : "failed");
+      });
+    }
     return () => {
       live = false;
     };
-  }, [product.id, product.image, fitKind]);
-  const photoOn = Boolean(fitKind && usePhoto && photoState === "ready");
+  }, [product.id, product.image, fitKind, isGarment]);
+  const photoOn = Boolean((fitKind || isGarment) && usePhoto && photoState === "ready");
   photoOnRef.current = photoOn;
   tweakRef.current = { lift: wigLift * 3, size: fitSize };
+  garmentTweakRef.current = { size: fitSize, length: garmentLength };
   lookRef.current = { hairLength, motion: sway * 1.8 };
   // What is worn: this shopper's own photoreal piece if they made one, else the product photo.
   const personal = personalOn === product.id ? personalRef.current.get(product.id) ?? null : null;
   pieceRef.current = personal ?? (photoOn && preparedRef.current ? pieceFromProduct(product.id, preparedRef.current) : null);
+  const garmentOn = photoOn && isGarment;
+  const garmentOnRef = useRef(false);
+  garmentOnRef.current = garmentOn;
 
   // Every adjustment a shopper makes to a photo try-on is a lesson in how it should sit.
   useEffect(() => {
@@ -225,7 +245,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
     wornWaist: worn?.waist ?? null,
     wornHip: worn?.hip ?? null,
     // The photo needs a real face to sit on; until one is seen the 3D piece stays on.
-    photoFit: photoOn && camOn && Boolean(metrics?.face),
+    photoFit: photoOn && camOn && Boolean(isGarment ? metrics?.pose : metrics?.face),
   };
 
   useEffect(() => {
@@ -246,6 +266,10 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
           getState: () => stateRef.current as TryonState,
           onMetrics: (next) => setMetrics(next),
           onStatus: (next) => setStatus(next),
+          onPose: (marks) => {
+            const v = videoRef.current;
+            poseRef.current = marks && v?.videoWidth ? marks.map((p) => ({ x: p.x * v.videoWidth, y: p.y * v.videoHeight, visibility: p.visibility })) : null;
+          },
           onFace: (marks) => {
             const v = videoRef.current;
             lmRef.current = marks && v?.videoWidth ? marks.map((p) => ({ x: p.x * v.videoWidth, y: p.y * v.videoHeight })) : null;
@@ -284,7 +308,21 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
       const vh = video.videoHeight;
       const lm = lmRef.current;
       const piece = pieceRef.current;
-      if (!vw || !vh || !piece || !lm) {
+      const garment = garmentOnRef.current ? garmentRef.current : null;
+      const pose = poseRef.current;
+      if (vw && vh && garment && pose) {
+        if (ov.width !== vw || ov.height !== vh) {
+          ov.width = vw;
+          ov.height = vh;
+        }
+        g.clearRect(0, 0, vw, vh);
+        if (!segRef.current) segRef.current = new LiveSegmenter();
+        segRef.current.feed(video, vw, vh);
+        if (!rendererRef.current) rendererRef.current = new LiveRenderer();
+        rendererRef.current.drawGarment(g, video, garment, pose, garmentTweakRef.current, { t: performance.now() / 1000, labels: segRef.current.latest });
+        return;
+      }
+      if (!vw || !vh || !piece || !lm || garment) {
         if (ov.width) g.clearRect(0, 0, ov.width, ov.height);
         hairline = null;
         rendererRef.current?.reset();
@@ -320,15 +358,23 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
     const g = c.getContext("2d");
     if (!g) return;
     g.drawImage(still.photo, 0, 0);
-    const piece = pieceRef.current;
-    if (!piece) return;
     if (!stillRendererRef.current) stillRendererRef.current = new LiveRenderer();
+    if (garmentOn && garmentRef.current && still.pose) {
+      stillRendererRef.current.drawGarment(g, still.photo, garmentRef.current, still.pose, { size: fitSize, length: garmentLength }, {
+        t: 0,
+        still: true,
+        labels: still.labels ?? null,
+      });
+      return;
+    }
+    const piece = pieceRef.current;
+    if (!piece || !still.lm || !still.hairline) return;
     stillRendererRef.current.draw(g, still.photo, piece, still.lm, still.hairline, { lift: wigLift * 3, size: fitSize }, {
       t: 0,
       still: true,
       labels: still.labels ?? null,
     });
-  }, [still, photoOn, photoState, product.id, wigLift, fitSize, personalOn]);
+  }, [still, photoOn, photoState, product.id, wigLift, fitSize, personalOn, garmentOn, garmentLength]);
 
   async function useStill(src: string | File) {
     setError(null);
@@ -345,14 +391,14 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
       c.width = Math.round(img.naturalWidth * k);
       c.height = Math.round(img.naturalHeight * k);
       c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
-      setStatus("Finding the face…");
-      const lm = await stillLandmarks(c);
-      if (!lm) {
-        setError("No face found in that photo. (The face finder downloads once, so the first try needs internet.)");
+      setStatus("Finding you in the photo…");
+      const [lm, pose] = await Promise.all([stillLandmarks(c), stillPose(c)]);
+      if (!lm && !pose) {
+        setError("No one found in that photo. (The finders download once, so the first try needs internet.)");
         return;
       }
-      setStill({ photo: c, lm, hairline: hairlineFrom(c, c.width, c.height, lm) });
-      setStatus("Your photo. Tap a hat, wig or glasses.");
+      setStill({ photo: c, lm, hairline: lm ? hairlineFrom(c, c.width, c.height, lm) : null, pose });
+      setStatus(pose ? "Your photo. Tap a top, hat, wig or glasses." : "Your photo. Tap a hat, wig or glasses.");
       // Hands, hair and skin in the photo, so pieces can tuck behind them.
       void segmentStill(c).then((labels) => setStill((cur) => (cur && cur.photo === c ? { ...cur, labels } : cur)));
     } catch {
@@ -673,8 +719,11 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                 </button>
               )}
             </div>
-            {still && !fitKind && (
-              <p className="mt-2 text-sm text-ink-muted">On a photo you can try hats, wigs and glasses. The live camera does everything.</p>
+            {still && !fitKind && !isGarment && (
+              <p className="mt-2 text-sm text-ink-muted">On a photo you can try tops, hats, wigs and glasses. The live camera does everything.</p>
+            )}
+            {still && isGarment && !still.pose && (
+              <p className="mt-2 text-sm text-ink-muted">Tops need your shoulders in the photo. Try a half-body picture.</p>
             )}
             {realMsg && (
               <p className="mt-2 text-sm text-clay">
@@ -768,7 +817,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
 
             <div className="space-y-3">
               <h3 className="text-sm font-semibold">Adjust the look</h3>
-              {fitKind && (
+              {(fitKind || isGarment) && (
                 <div className="space-y-3 rounded-2xl border border-line/30 p-3">
                   <div className="flex gap-2">
                     <button
@@ -790,7 +839,16 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                   {usePhoto && photoState === "failed" && (
                     <p className="text-xs text-clay">This photo could not be cut out (busy background?). Showing the 3D model instead.</p>
                   )}
-                  {photoOn && (
+                  {photoOn && isGarment && (
+                    <>
+                      <Slider label="Size" min={0.85} max={1.2} step={0.01} value={fitSize} onChange={setFitSize} />
+                      <Slider label="Length" min={0.8} max={1.25} step={0.01} value={garmentLength} onChange={setGarmentLength} />
+                      <p className="text-xs text-ink-muted">
+                        Fitted to your shoulders and torso; sleeves follow your arms. Your own folds and light show through, and your old top is painted out.
+                      </p>
+                    </>
+                  )}
+                  {photoOn && !isGarment && (
                     <>
                       <Slider label="Hairline (up − / down +)" min={-3} max={3} step={0.1} value={wigLift} onChange={setWigLift} />
                       <Slider label="Size" min={0.8} max={1.25} step={0.01} value={fitSize} onChange={setFitSize} />

@@ -8,3 +8,6 @@ fastapi>=0.115
 uvicorn[standard]>=0.30
 pillow>=10
 runpod>=1.7
+mediapipe>=0.10.14
+opencv-python-headless>=4.9
+numpy

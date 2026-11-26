@@ -37,6 +37,10 @@ def engine(kind: str):
                 from engines.fashn import FashnTryOn
 
                 _engines[kind] = FashnTryOn()
+            elif kind == "isibuko":
+                from engines.isibuko import IsibukoTryOn
+
+                _engines[kind] = IsibukoTryOn()
             else:
                 from engines.qwen import QwenTryOn
 
@@ -45,6 +49,9 @@ def engine(kind: str):
 
 
 def pick(category: str) -> str:
+    # Our own trained model, once it is good enough to switch on (ENGINE=isibuko).
+    if os.environ.get("ENGINE") == "isibuko" and os.environ.get("ISIBUKO_WEIGHTS"):
+        return "isibuko"
     if category in CLOTHES and os.environ.get("CLOTHES_ENGINE", "qwen") == "fashn":
         return "fashn"
     return "qwen"
@@ -82,7 +89,7 @@ def render(req: TryOn) -> dict:
     try:
         out = engine(kind)(person, product, req.category, req.name, req.seed)
     except RuntimeError as err:
-        if kind == "fashn":  # licence switch off or model missing: fall back to Qwen
+        if kind in ("fashn", "isibuko"):  # switched off or weights missing: fall back to Qwen
             print(f"[render] {err}; using qwen")
             out = engine("qwen")(person, product, req.category, req.name, req.seed)
             kind = "qwen"

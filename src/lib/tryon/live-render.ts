@@ -17,9 +17,11 @@ import {
   warpGrid,
   warpOptsFor,
   type HeadPose,
+  type SwayField,
   type SceneLight,
 } from "@/lib/tryon/realism-core";
 import { SEG, type Labels } from "@/lib/tryon/segment";
+import { bodyFrame, garmentGrid, type BodyFrame, type GarmentFit, type GarmentTweak, type PosePoint } from "@/lib/tryon/garment";
 import type { Prepared } from "@/lib/tryon/photo-layer";
 
 /** Anything wearable: a cut-out product photo, or a personal piece from a photoreal render. */
@@ -68,6 +70,9 @@ export function personalPiece(key: string, kind: FitKind, art: HTMLCanvasElement
   };
 }
 
+/** A top from a flat-lay photo, worn on the body. */
+export type GarmentPiece = { key: string; art: HTMLCanvasElement; fit: GarmentFit; parts?: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] };
+
 type Canvas = HTMLCanvasElement;
 const mk = () => document.createElement("canvas");
 function fit(c: Canvas, w: number, h: number) {
@@ -81,6 +86,8 @@ function fit(c: Canvas, w: number, h: number) {
 export class LiveRenderer {
   private euro = new OneEuro();
   private sway = new Sway();
+  private swayR = new Sway(32, 6.6);
+  private poseEuro = new OneEuro(1.0, 0.02);
   private light: SceneLight | null = null;
   private pieceKey = "";
   private layer = mk();
@@ -100,7 +107,9 @@ export class LiveRenderer {
 
   reset() {
     this.euro.reset();
+    this.poseEuro.reset();
     this.sway.reset();
+    this.swayR.reset();
     this.light = null;
     this.plateData = null;
   }
@@ -125,10 +134,27 @@ export class LiveRenderer {
     if (piece.key !== this.pieceKey) {
       this.pieceKey = piece.key;
       this.sway.reset();
+      this.swayR.reset();
+      this.capColor = null;
     }
     const lm = o.still ? rawLm : this.euro.points(rawLm, o.t);
     const pose = headPose(lm);
-    const swing = o.still || piece.kind !== "wig" ? { x: 0, y: 0 } : this.sway.step(pose.center, pose.faceW, o.t, o.motion ?? 1);
+    // Hair: two sides on slightly different springs (hair never moves as one block), and
+    // lower hair follows a few frames late, so motion travels down it like a wave.
+    let swing: SwayField = { x: 0, y: 0 };
+    if (!o.still && piece.kind === "wig") {
+      this.sway.step(pose.center, pose.faceW, o.t, o.motion ?? 1, pose.yaw);
+      this.swayR.step(pose.center, pose.faceW, o.t, o.motion ?? 1, pose.yaw);
+      const a = this.sway;
+      const b = this.swayR;
+      swing = (w, u) => {
+        const ago = w * 5;
+        const l = a.at(ago);
+        const r = b.at(ago);
+        const t = u * u * (3 - 2 * u);
+        return { x: l.x + (r.x - l.x) * t, y: l.y + (r.y - l.y) * t };
+      };
+    }
     const m = piece.place(lm, hairline, tweak);
 
     // Light: read every few frames from a small copy of the frame.
@@ -168,11 +194,321 @@ export class LiveRenderer {
     if (this.realism && labels) this.occlude(L, lw, lh, labels, lm, W, H, piece.kind);
 
     // 4. Under a wig, the shopper's own hair goes.
-    if (this.realism && labels && piece.kind === "wig") this.hideHair(ctx, frame, labels, W, H, !!o.still, lm);
+    if (this.realism && labels && piece.kind === "wig") this.hideHair(ctx, frame, labels, W, H, !!o.still, lm, this.rootColor(piece));
 
     // 5. Contact shadow on the skin and hair below the piece, then the piece.
     if (this.realism) this.castShadow(ctx, lw, lh, W, H, pose, piece.kind, labels);
     ctx.drawImage(this.layer, 0, 0, lw, lh, 0, 0, W, H);
+  }
+
+  private capColor: [number, number, number] | null = null;
+  /** The wig's colour at the roots (top fifth of the opaque art), worked out once. */
+  private rootColor(piece: Piece): [number, number, number] | null {
+    if (this.capColor) return this.capColor;
+    const g = piece.art.getContext("2d", { willReadFrequently: true });
+    if (!g) return null;
+    const { width: w, height: h } = piece.art;
+    const d = g.getImageData(0, 0, w, h).data;
+    let r = 0;
+    let gg = 0;
+    let b = 0;
+    let n = 0;
+    let top = h;
+    for (let y = 0; y < h && top === h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 200) top = y;
+    for (let y = top; y < top + h * 0.2 && y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] < 200) continue;
+        r += d[i];
+        gg += d[i + 1];
+        b += d[i + 2];
+        n++;
+      }
+    }
+    if (!n) return null;
+    // Roots are darker than the lit surface of the hair.
+    this.capColor = [Math.round((r / n) * 0.7), Math.round((gg / n) * 0.7), Math.round((b / n) * 0.7)];
+    return this.capColor;
+  }
+
+  /**
+   * A top on the body: fitted and skinned to the pose, then made to belong: the shopper's
+   * own folds and light laid over it, hands, hair and chin in front, their old top gone.
+   */
+  drawGarment(
+    ctx: CanvasRenderingContext2D,
+    frame: CanvasImageSource,
+    piece: GarmentPiece,
+    rawPose: PosePoint[],
+    tweak: GarmentTweak,
+    o: { t: number; still?: boolean; labels?: Labels | null },
+  ) {
+    const W = ctx.canvas.width;
+    const H = ctx.canvas.height;
+    if (!W || !H) return;
+    if (piece.key !== this.pieceKey) {
+      this.pieceKey = piece.key;
+      this.poseEuro.reset();
+    }
+    const pose = o.still ? rawPose : (this.poseEuro.points(rawPose, o.t) as PosePoint[]).map((p, i) => (p ? { ...p, visibility: rawPose[i]?.visibility } : p));
+    const body = bodyFrame(pose);
+    if (!body) return;
+    // Long sleeves hanging free move as their own pieces; short sleeves sewn along an
+    // armhole bend with the body as one blended mesh (a rigid sleeve would flap inwards).
+    const parts = piece.parts && piece.fit.armpitY == null ? piece.parts : null;
+    const grid = garmentGrid(piece.fit, body, tweak, 24, 28, parts ? "body" : "all");
+    const res = o.still ? 1 : 0.8;
+    const lw = Math.round(W * res);
+    const lh = Math.round(H * res);
+    const L = fit(this.layer, lw, lh).getContext("2d");
+    if (!L) return;
+    L.setTransform(1, 0, 0, 1, 0, 0);
+    L.clearRect(0, 0, lw, lh);
+    const scaleDst = (pts: P[]) => pts.map((p) => ({ x: p.x * res, y: p.y * res }));
+    if (parts) {
+      // Body first, then each sleeve as its own piece turned with its arm (no fabric is
+      // stretched between a raised arm and the hip).
+      drawMesh(L, parts[0], grid.src, scaleDst(grid.dst), grid.cols, grid.rows);
+      for (const [side, art] of [
+        ["L", parts[1]],
+        ["R", parts[2]],
+      ] as const) {
+        const sg = garmentGrid(piece.fit, body, tweak, 16, 20, side);
+        drawMesh(L, art, sg.src, scaleDst(sg.dst), sg.cols, sg.rows);
+      }
+    } else {
+      drawMesh(L, piece.art, grid.src, scaleDst(grid.dst), grid.cols, grid.rows);
+    }
+
+    const mid = { x: (body.sL.x + body.sR.x) / 2, y: (body.sL.y + body.sR.y) / 2 };
+    const span = Math.hypot(body.sR.x - body.sL.x, body.sR.y - body.sL.y) || 1;
+    const u = { x: (body.sR.x - body.sL.x) / span, y: (body.sR.y - body.sL.y) / span };
+    const bodyPose: HeadPose = { yaw: 0, pitch: 0, roll: 0, center: mid, faceW: span * 0.8, faceH: span, u, v: { x: -u.y, y: u.x } };
+
+    const labels = o.labels ?? null;
+    if (this.realism) {
+      // Light first (needs the frame read), then the shopper's own folds.
+      const k = Math.min(1, 200 / Math.max(W, H));
+      const sw = Math.max(1, Math.round(W * k));
+      const sh = Math.max(1, Math.round(H * k));
+      const g = fit(this.small, sw, sh).getContext("2d", { willReadFrequently: true });
+      if (g && (o.still || !this.light || this.frameNo % 8 === 0)) {
+        g.drawImage(frame, 0, 0, sw, sh);
+        const read = sceneLight(g.getImageData(0, 0, sw, sh), []);
+        this.light = o.still ? read : blendLight(this.light, { ...read, side: this.light?.side ?? 0 });
+      }
+      this.frameNo++;
+      this.shade(L, lw, lh, bodyPose, "generic", res);
+      this.foldsFrom(L, lw, lh, frame, W, H, labels, body);
+      if (labels) this.occludeBody(L, lw, lh, labels, W, H, body);
+      if (labels) this.hideClothes(ctx, frame, labels, W, H, grid.torso, L, lw, lh, body);
+      this.castShadow(ctx, lw, lh, W, H, bodyPose, "glasses", labels);
+    }
+    ctx.drawImage(this.layer, 0, 0, lw, lh, 0, 0, W, H);
+  }
+
+  private folds = mk();
+  /**
+   * Shading transfer: the shopper's own top already has the folds, creases and shadows of
+   * their body and pose in this light. Its fine light-and-dark (luminance over a blurred
+   * copy) is laid over the new garment, so it creases where they bend and moves as they do.
+   */
+  private foldsFrom(L: CanvasRenderingContext2D, lw: number, lh: number, frame: CanvasImageSource, W: number, H: number, labels: Labels | null, body: BodyFrame) {
+    const k = Math.min(1, 240 / Math.max(W, H));
+    const sw = Math.max(1, Math.round(W * k));
+    const sh = Math.max(1, Math.round(H * k));
+    const g = fit(this.small, sw, sh).getContext("2d", { willReadFrequently: true });
+    if (!g) return;
+    g.drawImage(frame, 0, 0, sw, sh);
+    const px = g.getImageData(0, 0, sw, sh).data;
+    const lum = new Float32Array(sw * sh);
+    for (let i = 0; i < sw * sh; i++) lum[i] = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2] + 1;
+    // Knit, print and weave of the old top are finer than a fold: smooth them away first.
+    lum.set(boxBlur(lum, sw, sh, Math.max(1, Math.round(sw / 80))));
+    // Only the shopper's own clothes carry folds worth copying; skin, hair and the room
+    // stay neutral (soft-edged, so no outline of the old top shows).
+    let weight: Float32Array | null = null;
+    let cl: Float32Array | null = null;
+    if (labels) {
+      cl = new Float32Array(sw * sh);
+      for (let y = 0; y < sh; y++) {
+        const ly = Math.min(labels.height - 1, Math.floor((y / sh) * labels.height));
+        for (let x = 0; x < sw; x++) {
+          const lx = Math.min(labels.width - 1, Math.floor((x / sw) * labels.width));
+          // Only the top half of the outfit: trousers below the hips fold differently.
+          const belowHips = y / k > body.hipMid.y + body.shoulderW * 0.15;
+          cl[y * sw + x] = !belowHips && labels.data[ly * labels.width + lx] === SEG.clothes ? 1 : 0;
+        }
+      }
+      weight = boxBlur(cl, sw, sh, Math.max(2, Math.round(sw / 80)));
+    }
+    // Blur over the clothes only (normalised convolution), so skin or the room next to the
+    // old top never reads as a fold.
+    const masked = (r: number) => {
+      if (!cl) return boxBlur(lum, sw, sh, r);
+      const num = new Float32Array(sw * sh);
+      for (let i = 0; i < sw * sh; i++) num[i] = lum[i] * cl[i];
+      const a = boxBlur(num, sw, sh, r);
+      const b = boxBlur(cl, sw, sh, r);
+      for (let i = 0; i < sw * sh; i++) a[i] = b[i] > 0.05 ? a[i] / b[i] : lum[i];
+      return a;
+    };
+    const blur = masked(Math.max(3, Math.round(sw / 30)));
+    const wide = masked(Math.max(6, Math.round(sw / 10)));
+    const out = new ImageData(sw, sh);
+    for (let i = 0; i < sw * sh; i++) {
+      // fine folds, plus a little of the broad shading (one side of the body in shadow)
+      const v = clamp((lum[i] / blur[i]) * Math.pow(blur[i] / wide[i], 0.25), 0.72, 1.28);
+      const k = weight ? clamp((weight[i] - 0.5) * 2, 0, 1) : 0.6;
+      const grey = clamp(128 + (v - 1) * 0.7 * k * 255, 0, 255);
+      out.data[i * 4] = grey;
+      out.data[i * 4 + 1] = grey;
+      out.data[i * 4 + 2] = grey;
+      out.data[i * 4 + 3] = 255;
+    }
+    fit(this.folds, sw, sh).getContext("2d")?.putImageData(out, 0, 0);
+    const C = fit(this.copy, lw, lh).getContext("2d");
+    if (!C) return;
+    C.clearRect(0, 0, lw, lh);
+    C.drawImage(this.layer, 0, 0);
+    L.save();
+    L.globalCompositeOperation = "overlay";
+    L.imageSmoothingEnabled = true;
+    L.drawImage(this.folds, 0, 0, sw, sh, 0, 0, lw, lh);
+    L.globalCompositeOperation = "destination-in";
+    L.drawImage(this.copy, 0, 0);
+    L.restore();
+  }
+
+  /** Hands and forearms over the chest, hair over the shoulders and the chin over the collar stay in front. */
+  private occludeBody(L: CanvasRenderingContext2D, lw: number, lh: number, labels: Labels, W: number, H: number, body: BodyFrame) {
+    const { width: sw, height: sh, data } = labels;
+    const kx = sw / W;
+    // Skin counts as "in front" only along a forearm or at a hand: the chest showing in an
+    // open collar is behind the new top, not in front of it.
+    const segs: [P, P][] = [];
+    for (const [e, w] of [
+      [body.elbowL, body.wristL],
+      [body.elbowR, body.wristR],
+    ] as const) {
+      if (!w) continue;
+      const a = e ?? w;
+      // the hand reaches past the wrist
+      const hx = w.x + (w.x - a.x) * 0.45;
+      const hy = w.y + (w.y - a.y) * 0.45;
+      segs.push([{ x: a.x * kx, y: a.y * kx }, { x: hx * kx, y: hy * kx }]);
+    }
+    const reach = body.shoulderW * 0.16 * kx;
+    const g = fit(this.occ, sw, sh).getContext("2d");
+    if (!g) return;
+    const img = g.createImageData(sw, sh);
+    let any = false;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const l = data[y * sw + x];
+        let front = l === SEG.hair || l === SEG.faceSkin;
+        if (!front && l === SEG.bodySkin) for (const [a, b] of segs) if (segDist(x, y, a, b) < reach) front = true;
+        if (front) {
+          img.data[(y * sw + x) * 4 + 3] = 255;
+          any = true;
+        }
+      }
+    }
+    if (!any) return;
+    g.putImageData(img, 0, 0);
+    L.save();
+    L.globalCompositeOperation = "destination-out";
+    L.drawImage(this.occ, 0, 0, sw, sh, 0, 0, lw, lh);
+    L.restore();
+  }
+
+  private clothesFill = mk();
+  /**
+   * The shopper's old top showing past the new one (a wider shirt, a higher collar) is
+   * painted out from the pixels around it: neck skin fills a collar, the room fills a side.
+   */
+  private hideClothes(
+    ctx: CanvasRenderingContext2D,
+    frame: CanvasImageSource,
+    labels: Labels,
+    W: number,
+    H: number,
+    torso: P[],
+    L: CanvasRenderingContext2D,
+    lw: number,
+    lh: number,
+    body: BodyFrame,
+  ) {
+    const { width: sw, height: sh, data } = labels;
+    const kx = sw / W;
+    // The torso panel reaching up to the neck (an old collar shows above a lower neckline).
+    const up = body.shoulderW * 0.28;
+    const n = { x: (torso[1].y - torso[0].y) / (Math.hypot(torso[1].x - torso[0].x, torso[1].y - torso[0].y) || 1), y: -(torso[1].x - torso[0].x) / (Math.hypot(torso[1].x - torso[0].x, torso[1].y - torso[0].y) || 1) };
+    const poly = [
+      { x: (torso[0].x + n.x * up) * kx, y: (torso[0].y + n.y * up) * kx },
+      { x: (torso[1].x + n.x * up) * kx, y: (torso[1].y + n.y * up) * kx },
+      { x: torso[2].x * kx, y: torso[2].y * kx },
+      { x: torso[3].x * kx, y: torso[3].y * kx },
+    ];
+    // Arms are not the old top: sleeves on an arm stay (layered), the arm is never erased.
+    const arms: [P, P][] = [];
+    const sh0 = [body.sL, body.sR];
+    const el = [body.elbowL, body.elbowR];
+    const wr = [body.wristL, body.wristR];
+    for (let s = 0; s < 2; s++) {
+      const e = el[s];
+      if (!e) continue;
+      arms.push([{ x: sh0[s].x * kx, y: sh0[s].y * kx }, { x: e.x * kx, y: e.y * kx }]);
+      const w = wr[s];
+      if (w) arms.push([{ x: e.x * kx, y: e.y * kx }, { x: w.x * kx, y: w.y * kx }]);
+    }
+    const armR = body.shoulderW * 0.15 * kx;
+    const g = fit(this.small, sw, sh).getContext("2d", { willReadFrequently: true });
+    if (!g) return;
+    g.drawImage(frame, 0, 0, sw, sh);
+    const px = g.getImageData(0, 0, sw, sh);
+    // What the new garment already covers needs no painting.
+    const cov = fit(this.copy, sw, sh).getContext("2d", { willReadFrequently: true });
+    if (!cov) return;
+    cov.clearRect(0, 0, sw, sh);
+    cov.drawImage(L.canvas, 0, 0, lw, lh, 0, 0, sw, sh);
+    const covered = cov.getImageData(0, 0, sw, sh).data;
+    const remove = new Uint8Array(sw * sh);
+    let any = false;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const i = y * sw + x;
+        if (data[i] !== SEG.clothes || covered[i * 4 + 3] > 200) continue;
+        // Wider than the new top, but never below its hem (a longer shirt tail may show).
+        // Above the shoulder line only the neck (an old collar) is painted, not beside it.
+        const aboveShoulders = inside(poly, x, y, 1, 1) && !inside([poly[3], poly[2], { x: torso[1].x * kx, y: torso[1].y * kx }, { x: torso[0].x * kx, y: torso[0].y * kx }], x, y, 1, 1);
+        if (aboveShoulders) {
+          // fine: within the neck band
+        } else if (!inside([{ x: torso[0].x * kx, y: torso[0].y * kx }, { x: torso[1].x * kx, y: torso[1].y * kx }, poly[2], poly[3]], x, y, 1.3, 1)) continue;
+        let onArm = false;
+        for (const [a, b] of arms) if (segDist(x, y, a, b) < armR) onArm = true;
+        if (onArm) continue;
+        remove[i] = 1;
+        any = true;
+      }
+    }
+    if (!any) return;
+    const plate = { data: new Uint8ClampedArray(px.data), width: sw, height: sh };
+    for (let i = 0; i < sw * sh; i++) if (remove[i] || data[i] === SEG.clothes) plate.data[i * 4 + 3] = 0;
+    const filled = pushPullFill(plate);
+    const out = new ImageData(sw, sh);
+    for (let i = 0; i < sw * sh; i++) {
+      if (!remove[i]) continue;
+      out.data[i * 4] = filled.data[i * 4];
+      out.data[i * 4 + 1] = filled.data[i * 4 + 1];
+      out.data[i * 4 + 2] = filled.data[i * 4 + 2];
+      out.data[i * 4 + 3] = 255;
+    }
+    fit(this.clothesFill, sw, sh).getContext("2d")?.putImageData(out, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.clothesFill, 0, 0, sw, sh, 0, 0, W, H);
+    ctx.restore();
   }
 
   /** Room exposure, colour and the light's side, painted only over the piece. */
@@ -257,7 +593,7 @@ export class LiveRenderer {
   }
 
   /** Paint the shopper's own hair out with what is behind it (learned while they move). */
-  private hideHair(ctx: CanvasRenderingContext2D, frame: CanvasImageSource, labels: Labels, W: number, H: number, still: boolean, lm: P[]) {
+  private hideHair(ctx: CanvasRenderingContext2D, frame: CanvasImageSource, labels: Labels, W: number, H: number, still: boolean, lm: P[], cap: [number, number, number] | null) {
     const { width: sw, height: sh, data } = labels;
     const sg = fit(this.small, sw, sh).getContext("2d", { willReadFrequently: true });
     const pg = fit(this.plate, sw, sh).getContext("2d", { willReadFrequently: true });
@@ -288,7 +624,16 @@ export class LiveRenderer {
       const gc = Math.cos(-g.angle);
       const gs = Math.sin(-g.angle);
       const pose = headPose(lm);
-      const reach = pose.faceW * 1.5 * kx;
+      const reach = pose.faceW * 1.6 * kx;
+      // The skull: centred above the eyes, a little wider than the face.
+      const skull = {
+        cx: pose.center.x - pose.v.x * pose.faceH * 0.2,
+        cy: pose.center.y - pose.v.y * pose.faceH * 0.2,
+        rx: pose.faceW * 0.56,
+        ry: pose.faceH * 0.66,
+        c: pose.u.x,
+        s: pose.u.y,
+      };
       const hcx = pose.center.x * kx;
       const hcy = pose.center.y * kx;
       for (let i = 0; i < sw * sh; i++) {
@@ -299,19 +644,30 @@ export class LiveRenderer {
         const ey = (x / kx - g.cx) * gs + (y / kx - g.cy) * gc;
         if ((ex / g.rx) ** 2 + (ey / g.ry) ** 2 < 1) continue;
         const hair = data[i] === SEG.hair;
-        // Grow the hair mask by a pixel so no rim of the old hair is left.
-        const near =
-          hair ||
-          data[i - 1] === SEG.hair ||
-          data[i + 1] === SEG.hair ||
-          data[i - sw] === SEG.hair ||
-          data[i + sw] === SEG.hair;
+        // Grow the hair mask by two pixels: an afro's soft edge must not leave a halo.
+        let near = hair;
+        for (let d = 1; d <= 2 && !near; d++) {
+          near =
+            data[i - d] === SEG.hair || data[i + d] === SEG.hair || data[i - d * sw] === SEG.hair || data[i + d * sw] === SEG.hair;
+        }
         if (!near) continue;
         const o = i * 4;
-        out.data[o] = filled.data[o];
-        out.data[o + 1] = filled.data[o + 1];
-        out.data[o + 2] = filled.data[o + 2];
-        out.data[o + 3] = hair ? 255 : 150;
+        // Inside the skull the wig sits: fill with its root colour, so a wig smaller than
+        // the shopper's volume never leaves a dent of wall in the head. Outside the skull
+        // (the afro's volume) the room behind comes back.
+        const sx = (x / kx - skull.cx) * skull.c + (y / kx - skull.cy) * skull.s;
+        const sy = -(x / kx - skull.cx) * skull.s + (y / kx - skull.cy) * skull.c;
+        const inSkull = (sx / skull.rx) ** 2 + (sy / skull.ry) ** 2 < 1;
+        if (inSkull && cap) {
+          out.data[o] = cap[0];
+          out.data[o + 1] = cap[1];
+          out.data[o + 2] = cap[2];
+        } else {
+          out.data[o] = filled.data[o];
+          out.data[o + 1] = filled.data[o + 1];
+          out.data[o + 2] = filled.data[o + 2];
+        }
+        out.data[o + 3] = hair ? 255 : 170;
       }
       fit(this.plateFilled, sw, sh).getContext("2d")?.putImageData(out, 0, 0);
     }
@@ -361,6 +717,64 @@ export class LiveRenderer {
     S.restore();
     ctx.drawImage(this.shadow, 0, 0, lw, lh, 0, 0, W, H);
   }
+}
+
+/** Is (x, y) inside the quad `poly`, scaled about its centre by `k`? */
+function inside(poly: P[], x: number, y: number, k: number, ky = k) {
+  const cx = poly.reduce((a, p) => a + p.x, 0) / poly.length;
+  const cy = poly.reduce((a, p) => a + p.y, 0) / poly.length;
+  const px = cx + (x - cx) / k;
+  const py = cy + (y - cy) / ky;
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > py !== b.y > py && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+}
+
+function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  const tmp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    let acc = 0;
+    let n = 0;
+    for (let x = -r; x < w + r; x++) {
+      if (x + r < w && x + r >= 0) {
+        acc += src[y * w + x + r];
+        n++;
+      }
+      if (x - r - 1 >= 0) {
+        acc -= src[y * w + x - r - 1];
+        n--;
+      }
+      if (x >= 0 && x < w) tmp[y * w + x] = acc / Math.max(1, n);
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    let n = 0;
+    for (let y = -r; y < h + r; y++) {
+      if (y + r < h && y + r >= 0) {
+        acc += tmp[(y + r) * w + x];
+        n++;
+      }
+      if (y - r - 1 >= 0) {
+        acc -= tmp[(y - r - 1) * w + x];
+        n--;
+      }
+      if (y >= 0 && y < h) out[y * w + x] = acc / Math.max(1, n);
+    }
+  }
+  return out;
+}
+
+function segDist(x: number, y: number, a: P, b: P) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t));
 }
 
 /** Draw `img` through a triangle mesh (art grid → screen grid). */

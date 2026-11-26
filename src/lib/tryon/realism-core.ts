@@ -164,20 +164,36 @@ export class Sway {
     this.off = { x: 0, y: 0 };
     this.vel = { x: 0, y: 0 };
     this.last = null;
+    this.history = [];
   }
 
-  /** Feed the head centre (pixels), face width and time (s); returns the tip offset. */
-  step(center: P, faceW: number, t: number, amount = 1): P {
+  private lastYaw = 0;
+  /** Recent offsets, newest first, so lower hair can follow a moment later (a wave). */
+  history: P[] = [];
+
+  /** Offset as it was `ago` steps back (0 = now). */
+  at(ago: number): P {
+    const i = Math.min(this.history.length - 1, Math.max(0, Math.round(ago)));
+    return this.history[i] ?? this.off;
+  }
+
+  /**
+   * Feed the head centre (pixels), face width, time (s) and head turn (radians); returns
+   * the tip offset. Turning the head whips the hair the other way.
+   */
+  step(center: P, faceW: number, t: number, amount = 1, yaw = 0): P {
     const w = Math.max(1, faceW);
     const pos = { x: center.x / w, y: center.y / w };
     if (!this.last || t <= this.t || t - this.t > 0.5) {
       this.last = pos;
       this.t = t;
+      this.lastYaw = yaw;
       return this.off;
     }
     let dt = t - this.t;
     this.t = t;
-    const move = { x: pos.x - this.last.x, y: pos.y - this.last.y };
+    const move = { x: pos.x - this.last.x + (yaw - this.lastYaw) * 0.45, y: pos.y - this.last.y };
+    this.lastYaw = yaw;
     this.last = pos;
     // The tips stay where they were in the world while the head moves: that is the lag.
     this.off.x -= move.x * amount;
@@ -196,6 +212,8 @@ export class Sway {
     const lim = 0.35;
     this.off.x = clamp(this.off.x, -lim, lim);
     this.off.y = clamp(this.off.y, -lim * 0.5, lim * 0.5);
+    this.history.unshift({ ...this.off });
+    if (this.history.length > 12) this.history.length = 12;
     return this.off;
   }
 }
@@ -228,7 +246,11 @@ export function warpOptsFor(kind: string, artH: number, hairlineRow: number | nu
  * the turn of the head (points rotate on a cylinder round the skull axis, so the near side
  * widens and the far side folds away), then the hanging and swinging of loose hair.
  */
-export function warpGrid(m: Mat, artW: number, artH: number, pose: HeadPose, sway: P, o: WarpOpts): P[] {
+/** Sway for a grid point: `w` 0 at the crown .. 1 at the tips, `u` 0 left .. 1 right. */
+export type SwayField = P | ((w: number, u: number) => P);
+
+export function warpGrid(m: Mat, artW: number, artH: number, pose: HeadPose, sway: SwayField, o: WarpOpts): P[] {
+  const swayAt = typeof sway === "function" ? sway : () => sway;
   const pts: P[] = [];
   const R = pose.faceW * 0.62;
   const Rv = pose.faceH * 0.75;
@@ -274,8 +296,9 @@ export function warpGrid(m: Mat, artW: number, artH: number, pose: HeadPose, swa
         const ry = y - pivotY;
         const nx = rx * Math.cos(a) - ry * Math.sin(a) + pivotX;
         const ny = rx * Math.sin(a) + ry * Math.cos(a) + pivotY;
-        x = nx + sway.x * pose.faceW * k * Math.pow(w, 0.5);
-        y = ny + sway.y * pose.faceW * k * Math.pow(w, 0.5);
+        const sw = swayAt(w, i / o.cols);
+        x = nx + sw.x * pose.faceW * k * Math.pow(w, 0.5);
+        y = ny + sw.y * pose.faceW * k * Math.pow(w, 0.5);
       }
       pts.push({ x: c.x + x * u.x + y * v.x, y: c.y + x * u.y + y * v.y });
     }

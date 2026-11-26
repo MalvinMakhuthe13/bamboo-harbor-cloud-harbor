@@ -1,12 +1,14 @@
-# ISIBUKO render server. One image for both modes:
+# ISIBUKO render server. Build from the repo root:  docker build -f gpu-server/Dockerfile -t isibuko-render .
+# One image for both modes:
 #   Pod (always on):      docker run --gpus all -p 8000:8000 -e ISIBUKO_GPU_KEY=... isibuko-render
 #   RunPod Serverless:    set the container start command to: python handler.py
 FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
 ENV PYTHONUNBUFFERED=1 HF_HOME=/models/hf
 WORKDIR /app
-COPY requirements.txt .
+COPY gpu-server/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
+COPY gpu-server/ /app/
+COPY training/isibuko-ai/ /training/isibuko-ai/
 # Bake the weights into the image so a cold start does not download ~40 GB.
 ARG BAKE=1
 RUN if [ "$BAKE" = "1" ]; then python -c "\
