@@ -5,7 +5,11 @@ import type { EngineHandle } from "@/lib/tryon/engine";
 import { fetchProductImage } from "@/lib/tryon/image-proxy";
 import { matchSize, priorFromHeight } from "@/lib/tryon/math";
 import { fitKindFor, type Hairline, type P } from "@/lib/tryon/photo-fit";
-import { drawPiece, hairlineFrom, prepareFromUrl, stillLandmarks, type Prepared } from "@/lib/tryon/photo-layer";
+import { LiveRenderer, personalPiece, pieceFromProduct, type Piece } from "@/lib/tryon/live-render";
+import { hairlineFrom, prepareFromUrl, stillLandmarks, type Prepared } from "@/lib/tryon/photo-layer";
+import { addedRegion } from "@/lib/tryon/realism-core";
+import { seeItReal } from "@/lib/tryon/see-real";
+import { LiveSegmenter, segmentStill, type Labels } from "@/lib/tryon/segment";
 import { trackedShopUrl } from "@/lib/tryon/referral";
 import { useWardrobe } from "@/lib/tryon/store";
 import type {
@@ -22,15 +26,19 @@ import type {
 /**
  * The mirror. Everything runs on the shopper's phone: MediaPipe tracks face,
  * hands and body; Three.js draws the piece with hair and cloth physics; the
- * fit maths turns the scan into centimetres and a size. Nothing is streamed to
- * a paid model, so a try-on costs nothing per second.
+ * fit maths turns the scan into centimetres and a size. Product photos are bent
+ * round the head, swing, take the room's light and tuck behind hands (live-render).
+ * Nothing is streamed to a paid model, so a live try-on costs nothing per second;
+ * "See it real" sends one photo to ISIBUKO's own render server when asked.
  */
 
 const WIG_STYLES: WigStyle[] = ["straight", "bob", "braids"];
 const NAIL_SHAPES: NailShape[] = ["almond", "square", "stiletto"];
 
-type Shot = { url: string; productName: string };
-type Still = { photo: HTMLCanvasElement; lm: P[]; hairline: Hairline };
+type Shot = { url: string; productName: string; real?: RealShot };
+type Still = { photo: HTMLCanvasElement; lm: P[]; hairline: Hairline; labels?: Labels | null };
+/** A photoreal render, with what is needed to wear its new hair or hat live. */
+type RealShot = { before: HTMLCanvasElement; after: HTMLCanvasElement; lm: P[]; productId: string; category: string; ms: number };
 
 const SAMPLES = [
   { id: "a", label: "Sample A", src: "/people/shopper-a.jpg" },
@@ -46,6 +54,31 @@ async function fetchRemote(url: string): Promise<string | null> {
   }
 }
 
+async function imageAsDataUrl(src: string): Promise<string | null> {
+  if (src.startsWith("data:")) return src;
+  if (/^https?:\/\//.test(src) && new URL(src, location.href).origin !== location.origin) return fetchRemote(src);
+  try {
+    const img = await loadImg(src);
+    const k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.92);
+  } catch {
+    return null;
+  }
+}
+
+function loadImg(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("image"));
+    img.src = src;
+  });
+}
+
 export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const { data, commit } = useWardrobe();
   const stageRef = useRef<HTMLDivElement>(null);
@@ -59,6 +92,13 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const preparedRef = useRef<Prepared | null>(null);
   const photoOnRef = useRef(false);
   const tweakRef = useRef({ lift: 0, size: 1 });
+  const rendererRef = useRef<LiveRenderer | null>(null);
+  const stillRendererRef = useRef<LiveRenderer | null>(null);
+  const segRef = useRef<LiveSegmenter | null>(null);
+  /** Personal pieces made from photoreal renders, by product id. */
+  const personalRef = useRef(new Map<string, Piece>());
+  const pieceRef = useRef<Piece | null>(null);
+  const lookRef = useRef({ hairLength: 1, motion: 1 });
 
   const [activeId, setActiveId] = useState(initialProductId ?? "");
   const [filter, setFilter] = useState<Category | "all">("all");
@@ -81,6 +121,9 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const [fitSize, setFitSize] = useState(1);
   const [photoState, setPhotoState] = useState<"none" | "loading" | "ready" | "failed">("none");
   const [still, setStill] = useState<Still | null>(null);
+  const [real, setReal] = useState<"idle" | "working" | "off" | "error">("idle");
+  const [realMsg, setRealMsg] = useState("");
+  const [personalOn, setPersonalOn] = useState<string | null>(null);
 
   // Reset the look controls whenever a different piece goes on.
   useEffect(() => {
@@ -112,6 +155,10 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const photoOn = Boolean(fitKind && usePhoto && photoState === "ready");
   photoOnRef.current = photoOn;
   tweakRef.current = { lift: wigLift * 3, size: fitSize };
+  lookRef.current = { hairLength, motion: sway * 1.8 };
+  // What is worn: this shopper's own photoreal piece if they made one, else the product photo.
+  const personal = personalOn === product.id ? personalRef.current.get(product.id) ?? null : null;
+  pieceRef.current = personal ?? (photoOn && preparedRef.current ? pieceFromProduct(product.id, preparedRef.current) : null);
 
   // Every adjustment a shopper makes to a photo try-on is a lesson in how it should sit.
   useEffect(() => {
@@ -236,10 +283,11 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
       const vw = video.videoWidth;
       const vh = video.videoHeight;
       const lm = lmRef.current;
-      const prepared = preparedRef.current;
-      if (!vw || !vh || !photoOnRef.current || !lm || !prepared) {
+      const piece = pieceRef.current;
+      if (!vw || !vh || !piece || !lm) {
         if (ov.width) g.clearRect(0, 0, ov.width, ov.height);
         hairline = null;
+        rendererRef.current?.reset();
         return;
       }
       if (ov.width !== vw || ov.height !== vh) {
@@ -248,7 +296,16 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
       }
       if (!hairline || frame++ % 6 === 0) hairline = hairlineFrom(video, vw, vh, lm);
       g.clearRect(0, 0, vw, vh);
-      drawPiece(g, prepared, lm, hairline, tweakRef.current);
+      // Segmentation (hands, hair, skin) runs beside the draw loop on a small copy.
+      if (!segRef.current) segRef.current = new LiveSegmenter();
+      segRef.current.feed(video, vw, vh);
+      if (!rendererRef.current) rendererRef.current = new LiveRenderer();
+      rendererRef.current.draw(g, video, piece, lm, hairline, tweakRef.current, {
+        t: performance.now() / 1000,
+        labels: segRef.current.latest,
+        hairLength: lookRef.current.hairLength,
+        motion: lookRef.current.motion,
+      });
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -263,8 +320,15 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
     const g = c.getContext("2d");
     if (!g) return;
     g.drawImage(still.photo, 0, 0);
-    if (photoOn && preparedRef.current) drawPiece(g, preparedRef.current, still.lm, still.hairline, { lift: wigLift * 3, size: fitSize });
-  }, [still, photoOn, photoState, product.id, wigLift, fitSize]);
+    const piece = pieceRef.current;
+    if (!piece) return;
+    if (!stillRendererRef.current) stillRendererRef.current = new LiveRenderer();
+    stillRendererRef.current.draw(g, still.photo, piece, still.lm, still.hairline, { lift: wigLift * 3, size: fitSize }, {
+      t: 0,
+      still: true,
+      labels: still.labels ?? null,
+    });
+  }, [still, photoOn, photoState, product.id, wigLift, fitSize, personalOn]);
 
   async function useStill(src: string | File) {
     setError(null);
@@ -289,6 +353,8 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
       }
       setStill({ photo: c, lm, hairline: hairlineFrom(c, c.width, c.height, lm) });
       setStatus("Your photo. Tap a hat, wig or glasses.");
+      // Hands, hair and skin in the photo, so pieces can tuck behind them.
+      void segmentStill(c).then((labels) => setStill((cur) => (cur && cur.photo === c ? { ...cur, labels } : cur)));
     } catch {
       setError("That photo could not be opened.");
     }
@@ -389,6 +455,95 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
     });
   }
 
+  /**
+   * Photoreal render on ISIBUKO's own GPU server: the shopper really wearing the piece, with
+   * their own light, hair and shape. For hats, wigs and glasses the new piece can then be
+   * worn live, so the photoreal look moves with them at no further cost.
+   */
+  async function seeReal() {
+    setRealMsg("");
+    const video = videoRef.current;
+    let src: HTMLCanvasElement | HTMLVideoElement | null = null;
+    let lm: P[] | null = null;
+    if (still) {
+      src = still.photo;
+      lm = still.lm;
+    } else if (camOn && video?.videoWidth && lmRef.current) {
+      src = video;
+      lm = lmRef.current;
+    }
+    if (!src || !lm) {
+      setReal("error");
+      setRealMsg("Open the camera (face in frame) or pick a photo first.");
+      return;
+    }
+    if (!product.image) {
+      setReal("error");
+      setRealMsg("This piece has no product photo to render from.");
+      return;
+    }
+    const sw = src instanceof HTMLVideoElement ? src.videoWidth : src.width;
+    const sh = src instanceof HTMLVideoElement ? src.videoHeight : src.height;
+    const k = Math.min(1, 1024 / Math.max(sw, sh));
+    const before = document.createElement("canvas");
+    before.width = Math.round(sw * k);
+    before.height = Math.round(sh * k);
+    before.getContext("2d")?.drawImage(src, 0, 0, before.width, before.height);
+    const lm0 = lm.map((p) => (p ? { x: p.x * k, y: p.y * k } : p));
+    setReal("working");
+    try {
+      const productUrl = await imageAsDataUrl(product.image);
+      if (!productUrl) throw new Error("photo");
+      const res = await seeItReal({
+        data: { person: before.toDataURL("image/jpeg", 0.9), product: productUrl, category: product.category, name: product.name },
+      });
+      if (!res.ok) {
+        setReal(res.off ? "off" : "error");
+        setRealMsg(res.error);
+        return;
+      }
+      const img = await loadImg(res.image);
+      const after = document.createElement("canvas");
+      after.width = before.width;
+      after.height = before.height;
+      after.getContext("2d")?.drawImage(img, 0, 0, after.width, after.height);
+      setShot({
+        url: after.toDataURL("image/jpeg", 0.92),
+        productName: product.name,
+        real: { before, after, lm: lm0, productId: product.id, category: product.category, ms: res.ms },
+      });
+      setReal("idle");
+      log("snapshot", product, wornLabel);
+    } catch {
+      setReal("error");
+      setRealMsg("The product photo could not be read.");
+    }
+  }
+
+  /** Keep only what the render added (the new hair, the hat) and wear it live. */
+  function wearRealLive(r: RealShot) {
+    const kind = fitKindFor(r.category);
+    if (!kind) return;
+    const read = (c: HTMLCanvasElement) => {
+      const d = c.getContext("2d")?.getImageData(0, 0, c.width, c.height);
+      return d ? { data: d.data, width: c.width, height: c.height } : null;
+    };
+    const a = read(r.before);
+    const b = read(r.after);
+    if (!a || !b) return;
+    const mask = addedRegion(a, b, r.lm, kind);
+    const art = document.createElement("canvas");
+    art.width = b.width;
+    art.height = b.height;
+    const out = new ImageData(new Uint8ClampedArray(b.data), b.width, b.height);
+    for (let i = 0; i < mask.length; i++) out.data[i * 4 + 3] = mask[i];
+    art.getContext("2d")?.putImageData(out, 0, 0);
+    personalRef.current.set(r.productId, personalPiece(`personal:${r.productId}:${Date.now()}`, kind, art, r.lm));
+    setPersonalOn(r.productId);
+    setShot(null);
+    setStatus("Wearing your photoreal piece live. Move, turn and tilt.");
+  }
+
   async function shareShot() {
     if (!shot) return;
     try {
@@ -470,6 +625,14 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
               <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={snapshot}>
                 Take a picture
               </button>
+              <button
+                type="button"
+                className="min-h-11 rounded-full border border-ink px-5 disabled:opacity-50"
+                disabled={real === "working"}
+                onClick={() => void seeReal()}
+              >
+                {real === "working" ? "Rendering…" : "See it real"}
+              </button>
               {shopUrl ? (
                 <button type="button" className="min-h-11 rounded-full bg-clay px-5 text-paper" onClick={buy}>
                   Buy{wornLabel ? ` size ${wornLabel}` : ""}
@@ -513,6 +676,20 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
             {still && !fitKind && (
               <p className="mt-2 text-sm text-ink-muted">On a photo you can try hats, wigs and glasses. The live camera does everything.</p>
             )}
+            {realMsg && (
+              <p className="mt-2 text-sm text-clay">
+                {realMsg}
+                {real === "off" && " The live mirror keeps working; photoreal renders switch on once the ISIBUKO render server is set up."}
+              </p>
+            )}
+            {personalOn === product.id && (
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-ink-muted">Wearing your photoreal version.</span>
+                <button type="button" className="min-h-10 rounded-full border border-line/40 px-4" onClick={() => setPersonalOn(null)}>
+                  Back to the product photo
+                </button>
+              </p>
+            )}
             {error ? (
               <p className="mt-3 text-sm text-clay">{error}</p>
             ) : (
@@ -522,7 +699,18 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
             {shot && (
               <div className="mt-4 rounded-3xl border border-line/30 p-3">
                 <img src={shot.url} alt={`You wearing ${shot.productName}`} className="w-full rounded-2xl" />
+                {shot.real && (
+                  <p className="mt-2 text-xs text-ink-muted">
+                    Photoreal render, {(shot.real.ms / 1000).toFixed(1)} s.
+                    {fitKindFor(shot.real.category) ? "" : " Clothes render on photos for now; live photoreal clothes come with the streaming model."}
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
+                  {shot.real && fitKindFor(shot.real.category) && camOn && !still && (
+                    <button type="button" className="min-h-11 rounded-full bg-clay px-5 text-paper" onClick={() => shot.real && wearRealLive(shot.real)}>
+                      Wear this live
+                    </button>
+                  )}
                   <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={() => void shareShot()}>
                     Share or save
                   </button>
@@ -606,6 +794,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                     <>
                       <Slider label="Hairline (up − / down +)" min={-3} max={3} step={0.1} value={wigLift} onChange={setWigLift} />
                       <Slider label="Size" min={0.8} max={1.25} step={0.01} value={fitSize} onChange={setFitSize} />
+                      {product.category === "wig" && <Slider label="Movement" min={0} max={1} step={0.05} value={sway} onChange={setSway} />}
                       <p className="text-xs text-ink-muted">
                         {product.category === "wig"
                           ? "The wig's hairline is matched to yours. Your face always stays visible."
