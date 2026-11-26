@@ -113,6 +113,7 @@ function Spaces() {
     if (!studio) return;
     setActiveProduct(product);
     setShot(null);
+    setError(null);
     studio.setTolerance(tolerance);
     studio.setSmart(smart);
     const art = product.image ? artRef.current.get(product.id) : undefined;
@@ -216,8 +217,8 @@ function Spaces() {
           </label>
         </div>
 
-        <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <section>
+        <div className="mt-5 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <section className="min-w-0">
             <div className="overflow-hidden rounded-[24px] bg-ink">
               <canvas ref={canvasRef} className="block h-auto w-full" />
             </div>
@@ -310,7 +311,7 @@ function Spaces() {
             )}
           </section>
 
-          <aside className="space-y-5">
+          <aside className="min-w-0 space-y-5">
             {activeProduct ? (
               <div>
                 <p className="text-xs tracking-wide text-ink-muted uppercase">{activeProduct.target}</p>

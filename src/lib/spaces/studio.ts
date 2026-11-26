@@ -273,7 +273,13 @@ export class SpacesStudio {
     let w = W * (p.shape?.startsWith("rim") ? 0.18 : 0.42);
     if (this.scale && p.widthCm) w = p.widthCm * this.scale;
     const h = w * this.aspectOf(p, art);
-    return rectQuad({ x: W / 2, y: H * 0.62 }, w, h);
+    // Spread new pieces out so they do not stack, and stand floor pieces on the floor.
+    const placed = this.layers.filter((l) => l.type === "placed").length;
+    const x = Math.min(W - w / 2, Math.max(w / 2, W / 2 + ((placed % 3) - 1) * W * 0.22));
+    const floor = /floor/i.test(p.target);
+    const atWindow = /window/i.test(p.target);
+    const y = floor ? Math.min(H - h / 2, H * 0.88 - h / 2) : atWindow ? Math.max(h / 2, H * 0.08 + h / 2) : H * 0.62;
+    return rectQuad({ x, y }, w, h);
   }
 
   // ---------- pointer ----------
@@ -466,7 +472,7 @@ export class SpacesStudio {
       g.closePath();
       g.stroke();
       g.setLineDash([]);
-      const hr = this.handleRadius() * 0.55;
+      const hr = this.handleRadius() * 0.38;
       for (const q of active.quad) {
         g.fillStyle = "#fff";
         g.beginPath();

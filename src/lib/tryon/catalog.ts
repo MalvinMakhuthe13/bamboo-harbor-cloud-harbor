@@ -116,7 +116,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     color: "#1a1210",
     style: "straight",
     image: "/look/wig-straight.jpg",
-    blurb: "A long straight photograph. Tap it and the hair is put onto the shopper. The face stays.",
+    blurb: "Long and straight. It swings when you turn your head; pinch a strand to move it.",
     sizes: wigSizes,
   },
   {
@@ -127,7 +127,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     color: "#2a160f",
     style: "bob",
     image: "/look/wig-bob.jpg",
-    blurb: "Jaw-length bob. The photograph replaces the hair, not the face.",
+    blurb: "Jaw-length bob, sized to your head circumference.",
     sizes: wigSizes,
   },
   {
@@ -138,7 +138,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     color: "#140e0c",
     style: "braids",
     image: "/look/wig-braids.jpg",
-    blurb: "Box braids as a photograph. They replace the hair and leave the face.",
+    blurb: "Long box braids that sway as you move.",
     sizes: wigSizes,
   },
   {
@@ -148,7 +148,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     material: "cotton",
     color: "#c2ad8a",
     image: "/look/hat-cap.jpg",
-    blurb: "A cotton cap. Tap it and it sits on the head in the photograph.",
+    blurb: "A cotton cap that follows your head as you turn.",
     sizes: wigSizes,
   },
   {
@@ -170,7 +170,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     color: "#6e2430",
     nailShape: "square",
     image: "/look/nails-wine.jpg",
-    blurb: "Wine square nails, taken from the photograph of the hand.",
+    blurb: "Wine square nails. Show your hands to the camera.",
     sizes: [],
   },
   {
@@ -181,7 +181,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     color: "#d5d0c8",
     nailShape: "stiletto",
     image: "/look/nails-stiletto.jpg",
-    blurb: "Chrome stilettos. The manicure is copied onto the shopper's nails.",
+    blurb: "Chrome stilettos on every fingertip, live.",
     sizes: [],
   },
   {
@@ -191,7 +191,7 @@ export const DEFAULT_PRODUCTS: Product[] = [
     material: "metal",
     color: "#c4a574",
     image: "/look/glasses-round.jpg",
-    blurb: "Round wire glasses, placed on the eyes in the photograph.",
+    blurb: "Round wire frames, sized to your face width.",
     sizes: glassSizes,
   },
   {

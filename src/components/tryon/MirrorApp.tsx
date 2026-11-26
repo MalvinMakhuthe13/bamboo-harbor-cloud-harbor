@@ -267,8 +267,8 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
           Wear it before you buy it.
         </h1>
 
-        <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <section>
+        <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <section className="min-w-0">
             <div
               ref={stageRef}
               className="relative aspect-[3/4] w-full scale-x-[-1] overflow-hidden rounded-[28px] bg-ink md:aspect-[4/3]"
@@ -330,7 +330,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
             )}
           </section>
 
-          <aside className="space-y-5">
+          <aside className="min-w-0 space-y-5">
             <div>
               <p className="text-xs tracking-wide text-ink-muted uppercase">{CATEGORY_LABEL[product.category]}</p>
               <h2 className="font-display text-2xl leading-tight">{product.name}</h2>

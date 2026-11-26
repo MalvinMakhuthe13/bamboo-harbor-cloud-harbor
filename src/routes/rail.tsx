@@ -56,7 +56,7 @@ function Rail() {
     <main className="min-h-screen bg-paper text-ink">
       <Nav />
       <div className="mx-auto max-w-6xl px-5 py-10">
-        <p className="text-sm tracking-widest text-clay uppercase">Click it. It goes on.</p>
+        <p className="text-sm tracking-widest text-clay uppercase">Pick it. Wear it.</p>
         <h1 className="font-display mt-3 max-w-3xl text-5xl leading-tight">Pick a piece.</h1>
         <p className="mt-4 max-w-2xl text-ink-muted">
           Wigs, nails, glasses and clothes. Tap one to wear it live in the mirror, or paste a shop
