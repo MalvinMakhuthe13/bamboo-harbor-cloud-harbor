@@ -181,25 +181,40 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
       const w = canvas.width;
       const h = canvas.height;
       if (!w || !h) return;
+      const full = document.createElement("canvas");
+      full.width = w;
+      full.height = h;
+      const fctx = full.getContext("2d");
+      if (!fctx) return;
+      fctx.translate(w, 0);
+      fctx.scale(-1, 1);
+      if (camOn && video?.videoWidth) fctx.drawImage(video, 0, 0, w, h);
+      else {
+        fctx.fillStyle = "#14110e";
+        fctx.fillRect(0, 0, w, h);
+      }
+      fctx.drawImage(canvas, 0, 0, w, h);
+
+      // The 3D layer is cover-fitted and overflows the frame; keep only what the shopper saw.
+      const stage = stageRef.current?.getBoundingClientRect();
+      const box = canvas.getBoundingClientRect();
+      const k = box.width ? w / box.width : 1;
+      const sx = stage ? Math.max(0, (stage.left - box.left) * k) : 0;
+      const sy = stage ? Math.max(0, (stage.top - box.top) * k) : 0;
+      const sw = stage ? Math.min(w - sx, stage.width * k) : w;
+      const sh = stage ? Math.min(h - sy, stage.height * k) : h;
       const out = document.createElement("canvas");
-      out.width = w;
-      out.height = h;
+      out.width = Math.round(sw);
+      out.height = Math.round(sh);
       const ctx = out.getContext("2d");
       if (!ctx) return;
-      ctx.translate(w, 0);
-      ctx.scale(-1, 1);
-      if (camOn && video?.videoWidth) ctx.drawImage(video, 0, 0, w, h);
-      else {
-        ctx.fillStyle = "#14110e";
-        ctx.fillRect(0, 0, w, h);
-      }
-      ctx.drawImage(canvas, 0, 0, w, h);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(full, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      const bar = Math.max(36, Math.round(out.height * 0.07));
       ctx.fillStyle = "rgba(20,17,14,0.55)";
-      ctx.fillRect(0, h - 44, w, 44);
+      ctx.fillRect(0, out.height - bar, out.width, bar);
       ctx.fillStyle = "#f3eadf";
-      ctx.font = "600 18px system-ui, sans-serif";
-      ctx.fillText(`Isibuko · ${product.name}${wornLabel ? ` · ${wornLabel}` : ""}`, 16, h - 16);
+      ctx.font = `600 ${Math.round(bar * 0.42)}px system-ui, sans-serif`;
+      ctx.fillText(`Isibuko · ${product.name}${wornLabel ? ` · ${wornLabel}` : ""}`, Math.round(bar * 0.4), out.height - Math.round(bar * 0.36));
       setShot({ url: out.toDataURL("image/jpeg", 0.9), productName: product.name });
       log("snapshot", product, wornLabel);
     });
@@ -352,6 +367,12 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                 <p className="mt-1 text-sm text-ink-muted">One size. It follows your face, hands or body live.</p>
               )}
             </div>
+
+            {!shopUrl && (
+              <p className="text-xs text-ink-muted">
+                No shop link on this piece yet. Paste the product page on the Rail to get a Buy button.
+              </p>
+            )}
 
             <div className="space-y-3">
               <h3 className="text-sm font-semibold">Adjust the look</h3>

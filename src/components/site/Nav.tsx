@@ -16,6 +16,9 @@ export function Nav({ tone = "paper" }: { tone?: "paper" | "ink" }) {
         <Link to="/mirror" className="inline-flex min-h-11 items-center rounded-full px-3">
           Mirror
         </Link>
+        <Link to="/spaces" className="inline-flex min-h-11 items-center rounded-full px-3">
+          Spaces
+        </Link>
         <Link to="/studio" className="inline-flex min-h-11 items-center rounded-full px-3">
           Studio
         </Link>

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as MirrorRouteImport } from './routes/mirror'
 import { Route as RailRouteImport } from './routes/rail'
 import { Route as ScienceRouteImport } from './routes/science'
+import { Route as SpacesRouteImport } from './routes/spaces'
 import { Route as StudioRouteImport } from './routes/studio'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +36,11 @@ const ScienceRoute = ScienceRouteImport.update({
   path: '/science',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SpacesRoute = SpacesRouteImport.update({
+  id: '/spaces',
+  path: '/spaces',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StudioRoute = StudioRouteImport.update({
   id: '/studio',
   path: '/studio',
@@ -46,6 +52,7 @@ export interface FileRoutesByFullPath {
   '/mirror': typeof MirrorRoute
   '/rail': typeof RailRoute
   '/science': typeof ScienceRoute
+  '/spaces': typeof SpacesRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRoutesByTo {
@@ -53,6 +60,7 @@ export interface FileRoutesByTo {
   '/mirror': typeof MirrorRoute
   '/rail': typeof RailRoute
   '/science': typeof ScienceRoute
+  '/spaces': typeof SpacesRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRoutesById {
@@ -61,14 +69,15 @@ export interface FileRoutesById {
   '/mirror': typeof MirrorRoute
   '/rail': typeof RailRoute
   '/science': typeof ScienceRoute
+  '/spaces': typeof SpacesRoute
   '/studio': typeof StudioRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/mirror' | '/rail' | '/science' | '/studio'
+  fullPaths: '/' | '/mirror' | '/rail' | '/science' | '/spaces' | '/studio'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/mirror' | '/rail' | '/science' | '/studio'
-  id: '__root__' | '/' | '/mirror' | '/rail' | '/science' | '/studio'
+  to: '/' | '/mirror' | '/rail' | '/science' | '/spaces' | '/studio'
+  id: '__root__' | '/' | '/mirror' | '/rail' | '/science' | '/spaces' | '/studio'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -76,6 +85,7 @@ export interface RootRouteChildren {
   MirrorRoute: typeof MirrorRoute
   RailRoute: typeof RailRoute
   ScienceRoute: typeof ScienceRoute
+  SpacesRoute: typeof SpacesRoute
   StudioRoute: typeof StudioRoute
 }
 
@@ -109,6 +119,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ScienceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/spaces': {
+      id: '/spaces'
+      path: '/spaces'
+      fullPath: '/spaces'
+      preLoaderRoute: typeof SpacesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/studio': {
       id: '/studio'
       path: '/studio'
@@ -124,6 +141,7 @@ const rootRouteChildren: RootRouteChildren = {
   MirrorRoute: MirrorRoute,
   RailRoute: RailRoute,
   ScienceRoute: ScienceRoute,
+  SpacesRoute: SpacesRoute,
   StudioRoute: StudioRoute,
 }
 export const routeTree = rootRouteImport

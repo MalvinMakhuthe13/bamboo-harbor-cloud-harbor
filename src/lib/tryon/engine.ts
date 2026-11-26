@@ -148,6 +148,19 @@ export function startEngine(opts: {
   bustNeck.position.set(0, -11, 0);
   const bustTorso = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 16), skinMat);
   bust.add(bustHead, bustNeck, bustTorso);
+  // Mannequin hands, so nails, rings and watches have something to sit on without a camera.
+  const mannequinFingers = Array.from({ length: 10 }, () => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), skinMat);
+    mesh.visible = false;
+    scene.add(mesh);
+    return mesh;
+  });
+  const mannequinPalms = [0, 1].map(() => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), skinMat);
+    mesh.visible = false;
+    scene.add(mesh);
+    return mesh;
+  });
 
   const pinchDot = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), metalMat);
   pinchDot.visible = false;
@@ -181,7 +194,7 @@ export function startEngine(opts: {
   const neckBeads: THREE.Mesh[] = [];
   const neckNodes: VNode[] = [];
   for (let i = 0; i < NECKLACE_BEADS; i++) {
-    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), metalMat);
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.58, 10, 8), metalMat);
     scene.add(bead);
     neckBeads.push(bead);
     neckNodes.push({ pos: new THREE.Vector3(), prev: new THREE.Vector3() });
@@ -440,7 +453,9 @@ export function startEngine(opts: {
       headQuat.setFromEuler(euler);
       euler.set(pitch * 0.25, yaw * 0.58, Math.sin(time * 0.7) * 0.06);
       hipQuat.setFromEuler(euler);
-      headPos.set(0, 8, -74);
+      // Trousers need the whole figure in frame; everything else is a head-and-shoulders view.
+      if (state.category === "pants") headPos.set(0, 44, -150);
+      else headPos.set(0, 8, -74);
       faceOn = false;
     }
 
@@ -463,7 +478,7 @@ export function startEngine(opts: {
       applyHipLocal(kneeR, 10, -76, 12);
       applyHipLocal(ankL, -10, -102, 2);
       applyHipLocal(ankR, 10, -102, 2);
-      poseMannequinFingers();
+      poseMannequinFingers(state.category === "nails" || state.category === "ring" || state.category === "watch");
     }
 
     if (poseOn && poseWorld && poseImage) {
@@ -598,7 +613,7 @@ export function startEngine(opts: {
     seat.visible = pantsOn;
     kneePadL.visible = pantsOn;
     kneePadR.visible = pantsOn;
-    bustTorso.visible = !cameraOn && state.category !== "shirt" && state.category !== "pants";
+    bustTorso.visible = !cameraOn && state.category !== "shirt";
     for (const bead of neckBeads) bead.visible = state.category === "necklace";
 
     paintMaterials(state);
@@ -608,6 +623,7 @@ export function startEngine(opts: {
     updateShirt(state, dt, garmentEase(body.chestCm, state.wornChest));
     updatePants(garmentEase(body.hipCm ?? body.waistCm, state.wornHip ?? state.wornWaist));
     updateBust();
+    updateMannequinHands(!cameraOn && (state.category === "nails" || state.category === "ring" || state.category === "watch"));
 
     if (now - metricT > 140) {
       metricT = now;
@@ -1066,15 +1082,41 @@ export function startEngine(opts: {
     target.set(x, y, z).applyQuaternion(hipQuat).add(headPos);
   }
 
-  function poseMannequinFingers() {
+  function poseMannequinFingers(showHands: boolean) {
     for (let hand = 0; hand < 2; hand++) {
       const side = hand === 0 ? -1 : 1;
       for (let f = 0; f < 5; f++) {
         const spread = (f - 2) * 2.2;
         const slot = fingers[hand * 5 + f];
-        slot.base.set(side * 18 + spread, -46, 12).applyQuaternion(headQuat).add(headPos);
-        slot.tip.set(side * 18 + spread * 1.15, -52.4, 16).applyQuaternion(headQuat).add(headPos);
+        if (showHands) {
+          // Hands up beside the chin, fingers pointing up, as if showing off a manicure.
+          const lift = f === 0 ? -2.5 : f === 2 ? 0.8 : 0;
+          slot.base.set(side * (13 + spread * 0.9), -16 + lift, 10).applyQuaternion(headQuat).add(headPos);
+          slot.tip.set(side * (13 + spread * 1.05), -9.6 + lift + (f === 0 ? -1.5 : 0), 11.5).applyQuaternion(headQuat).add(headPos);
+        } else {
+          slot.base.set(side * 18 + spread, -46, 12).applyQuaternion(headQuat).add(headPos);
+          slot.tip.set(side * 18 + spread * 1.15, -52.4, 16).applyQuaternion(headQuat).add(headPos);
+        }
       }
+    }
+  }
+
+  function updateMannequinHands(show: boolean) {
+    for (let i = 0; i < mannequinFingers.length; i++) {
+      const mesh = mannequinFingers[i];
+      mesh.visible = show;
+      if (show) placeTube(mesh, fingers[i].base, fingers[i].tip, 0.75);
+    }
+    for (let hand = 0; hand < 2; hand++) {
+      const palm = mannequinPalms[hand];
+      palm.visible = show;
+      if (!show) continue;
+      const a = fingers[hand * 5 + 1].base;
+      const b = fingers[hand * 5 + 4].base;
+      palm.position.copy(a).add(b).multiplyScalar(0.5);
+      palm.position.y -= 3.2;
+      palm.quaternion.copy(headQuat);
+      palm.scale.set(Math.max(3.5, a.distanceTo(b) * 0.75), 4.4, 1.6);
     }
   }
 
@@ -1350,7 +1392,7 @@ function placeTube(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, radius:
     mesh.visible = false;
     return;
   }
-  mesh.visible = true;
+  // Visibility is the caller's decision; this only places the tube.
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
   const dir = new THREE.Vector3().subVectors(b, a).normalize();
   mesh.quaternion.setFromUnitVectors(Y_AXIS, dir);

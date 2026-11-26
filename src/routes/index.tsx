@@ -58,6 +58,43 @@ function Home() {
         <Point icon={<Store />} title="Straight to the shop" text="Buy in your size from the shop that sells it. Paste any product page to add it to the rail." />
       </section>
 
+      <section className="bg-ink text-paper">
+        <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 md:grid-cols-2">
+          <div>
+            <p className="text-sm tracking-widest text-brass-2 uppercase">New · Isibuko Spaces</p>
+            <h2 className="font-display mt-3 text-4xl leading-tight">Not just you. Your home and your car too.</h2>
+            <p className="mt-4 text-muted">
+              Snap a room, a house or a car. Repaint the walls or the car body and keep the real light and
+              shadow. Put new fabric on curtains, a sofa or car seats. Drop in a couch, a curtain or new rims
+              at real size, measure the gap, and see it in AR on your floor.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link to="/spaces" search={{ kind: "home" }} className="inline-flex min-h-11 items-center rounded-full bg-brass px-5 text-ink">
+                Try it on a room
+              </Link>
+              <Link to="/spaces" search={{ kind: "car" }} className="inline-flex min-h-11 items-center rounded-full border border-line px-5 text-paper">
+                Try it on a car
+              </Link>
+            </div>
+          </div>
+          <ul className="grid grid-cols-2 gap-3 text-sm">
+            {[
+              ["Wall paint", "Any colour, with a litres estimate"],
+              ["Car paint & wraps", "Gloss, matte, metallic, pearl, chrome"],
+              ["Curtains & sofas", "Linen, velvet, stripes, leather"],
+              ["Car seats & trims", "Leather, carbon, sport check"],
+              ["Furniture", "Real size, fit check, 3D / AR"],
+              ["Rims", "17″ to 20″, drag onto your wheels"],
+            ].map(([title, text]) => (
+              <li key={title} className="rounded-2xl border border-line bg-ink-2 p-4">
+                <p className="font-display text-lg">{title}</p>
+                <p className="mt-1 text-muted">{text}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       <section className="border-t border-line/30">
         <div className="mx-auto max-w-6xl px-5 py-16">
           <h2 className="font-display text-3xl">What can be tried on</h2>

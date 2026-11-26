@@ -26,19 +26,27 @@ export function shopperRef(): string {
 
 /** The shop link with Isibuko's tags, or null when the piece has no shop page. */
 export function trackedShopUrl(product: Product, size: string | null): string | null {
-  if (!product.sourceUrl) return null;
+  return trackedLink(product.sourceUrl, { id: product.id, campaign: product.category, size });
+}
+
+/** Tag any shop link: person pieces, paint, fabric, furniture or rims. */
+export function trackedLink(
+  sourceUrl: string | undefined,
+  tags: { id: string; campaign: string; size?: string | null },
+): string | null {
+  if (!sourceUrl) return null;
   let url: URL;
   try {
-    url = new URL(product.sourceUrl);
+    url = new URL(sourceUrl);
   } catch {
     return null;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   url.searchParams.set("utm_source", "isibuko");
   url.searchParams.set("utm_medium", "virtual-try-on");
-  url.searchParams.set("utm_campaign", product.category);
-  url.searchParams.set("utm_content", product.id);
+  url.searchParams.set("utm_campaign", tags.campaign);
+  url.searchParams.set("utm_content", tags.id);
   url.searchParams.set("isibuko_ref", shopperRef());
-  if (size) url.searchParams.set("isibuko_size", size);
+  if (tags.size) url.searchParams.set("isibuko_size", tags.size);
   return url.toString();
 }
