@@ -113,6 +113,33 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   photoOnRef.current = photoOn;
   tweakRef.current = { lift: wigLift * 3, size: fitSize };
 
+  // Every adjustment a shopper makes to a photo try-on is a lesson in how it should sit.
+  useEffect(() => {
+    if (!photoOn || (wigLift === 0 && fitSize === 1)) return;
+    const t = setTimeout(() => {
+      commit((current) => ({
+        ...current,
+        events: [
+          {
+            id: `${Date.now()}-tw`,
+            at: Date.now(),
+            productId: product.id,
+            productName: product.name,
+            size: null,
+            source: "live-scan" as const,
+            kind: "fit-tweak" as const,
+            category: product.category,
+            tweak: { lift: wigLift * 3, size: fitSize },
+          },
+          ...current.events,
+        ].slice(0, 200),
+      }));
+    }, 2500);
+    return () => clearTimeout(t);
+    // Only the values matter; the product is read when the timer fires.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wigLift, fitSize, photoOn]);
+
   const body = metrics?.body ?? priorFromHeight(data.heightCm, data.headCircCm);
   const fit: FitResult | null = useMemo(
     () =>

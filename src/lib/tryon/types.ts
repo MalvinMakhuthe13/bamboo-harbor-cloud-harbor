@@ -52,7 +52,10 @@ export type TryEvent = {
   size: string | null;
   source: "live-scan" | "height-prior";
   /** What happened. Older events have no kind and count as a try. */
-  kind?: "try" | "snapshot" | "shop-click";
+  kind?: "try" | "snapshot" | "shop-click" | "fit-tweak";
+  /** For "fit-tweak": the shopper's own adjustment of a photo try-on, used for learning. */
+  category?: string;
+  tweak?: { lift: number; size: number };
 };
 
 export type Wardrobe = {

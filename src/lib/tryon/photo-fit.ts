@@ -11,6 +11,7 @@
  * Pure functions over RGBA buffers; no DOM, so they are tested on the real product photos.
  */
 import { closeMask, edgeImage, labImage } from "../spaces/pixels.ts";
+import { PLACEMENT } from "./placement.ts";
 
 export type Img = { data: Uint8ClampedArray; width: number; height: number };
 export type P = { x: number; y: number };
@@ -512,6 +513,45 @@ export function findHairline(img: Img, lm: P[]): Hairline {
 
 // ---------- 4. fitting ----------
 
+/**
+ * Face size and axes from what stays visible under hats and wigs: the eyes and the chin.
+ * (Cheek and forehead points move when a product covers them, which would skew learning.)
+ * Ratios calibrated on bare faces: cheek width ≈ 1.49 × outer-eye distance ≈ 1.89 × nose-tip-to-chin
+ * ≈ 1.19 × nose-bridge-to-chin, forehead-to-chin
+ * ≈ 1.48 × eyes-to-chin, hairline ≈ 0.39 face heights above the eyes on average.
+ */
+const KW = 1.49;
+const KH = 1.48;
+const HAIR = 0.39;
+
+export function faceFrame(lm: P[]) {
+  const a = lm[LM.eyeLOuter];
+  const b = lm[LM.eyeROuter];
+  const left = a.x <= b.x ? a : b;
+  const right = a.x <= b.x ? b : a;
+  const eye = mid(left, right);
+  const eo = Math.hypot(right.x - left.x, right.y - left.y) || 1;
+  const ux = (right.x - left.x) / eo;
+  const uy = (right.y - left.y) / eo;
+  const chin = lm[LM.chin];
+  // Face width from three independent measures, taking the middle one: a product hiding part
+  // of the face nudges one of them, rarely all three the same way.
+  const d = (i: number, j: number) => (lm[i] && lm[j] ? Math.hypot(lm[i].x - lm[j].x, lm[i].y - lm[j].y) : 0);
+  const byEyes = eo * KW;
+  const byNose = d(1, LM.chin) * 1.888;
+  const byBridge = d(168, LM.chin) * 1.193;
+  const est = [byEyes, byNose, byBridge].filter((v) => v > 0).sort((x, y) => x - y);
+  const faceW = est.length === 3 ? est[1] : byEyes;
+  const faceH = Math.hypot(chin.x - eye.x, chin.y - eye.y) * KH;
+  return { ux, uy, vx: -uy, vy: ux, faceW, faceH, eye };
+}
+
+/** Where the hairline usually is, from the face alone: for photos where it is hidden. */
+export function estimatedHairline(lm: P[]): Hairline {
+  const f = faceFrame(lm);
+  return { point: { x: f.eye.x - f.vx * f.faceH * HAIR, y: f.eye.y - f.vy * f.faceH * HAIR }, found: false };
+}
+
 /** Similarity (rotate + scale + move) from two point pairs. */
 export function similarity2(s0: P, s1: P, d0: P, d1: P): Mat {
   const sx = s1.x - s0.x;
@@ -547,36 +587,58 @@ export type FitTweak = {
   lift: number;
   /** Size multiplier. */
   size: number;
+  /** Sideways shift in % of face width: + towards the image right. */
+  dx?: number;
+  /** Extra tilt in degrees, around the hairline. */
+  roll?: number;
 };
+
+/** The shopper's adjustment on top of what was learned for this kind of product. */
+export function withLearned(kind: FitKind, t: FitTweak): Required<FitTweak> {
+  const L = PLACEMENT[kind] ?? { lift: 0, size: 1, dx: 0, roll: 0 };
+  return { lift: L.lift + t.lift, size: L.size * t.size, dx: L.dx + (t.dx ?? 0), roll: L.roll + (t.roll ?? 0) };
+}
 
 /**
  * Where the product goes on the shopper: the transform from product-photo pixels to
  * shopper-image pixels. `lm` are face-mesh landmarks in shopper pixels.
  */
-export function fitTransform(fit: ProductFit, lm: P[], hairline: Hairline, tweak: FitTweak = { lift: 0, size: 1 }): Mat {
-  const L = lm[LM.cheekL];
-  const R = lm[LM.cheekR];
-  const faceW = Math.hypot(R.x - L.x, R.y - L.y);
-  const faceH = Math.hypot(lm[LM.foreheadTop].x - lm[LM.chin].x, lm[LM.foreheadTop].y - lm[LM.chin].y);
-  // Face axes from the eyes (roll) — "u" points to the image right of the face, "v" down.
+export function fitTransform(fit: ProductFit, lm: P[], hairline: Hairline, user: FitTweak = { lift: 0, size: 1 }, learned = true): Mat {
+  const tweak = learned ? withLearned(fit.kind, user) : { lift: user.lift, size: user.size, dx: user.dx ?? 0, roll: user.roll ?? 0 };
+  const base = baseTransform(fit, lm, hairline, tweak);
+  // Learned / requested sideways shift and tilt, applied around the hairline.
+  if (!tweak.dx && !tweak.roll) return base;
+  const { ux, uy, faceW } = faceFrame(lm);
+  const r = ((tweak.roll ?? 0) * Math.PI) / 180;
+  const c = Math.cos(r);
+  const sn = Math.sin(r);
+  const H = hairline.point;
+  const sx = (ux * (tweak.dx ?? 0) * faceW) / 100;
+  const sy = (uy * (tweak.dx ?? 0) * faceW) / 100;
+  // p -> R(p - H) + H + shift
+  const R: Mat = [c, sn, -sn, c, H.x - c * H.x + sn * H.y + sx, H.y - sn * H.x - c * H.y + sy];
+  return compose(R, base);
+}
+
+/** a after b: p -> a(b(p)). */
+export function compose(a: Mat, b: Mat): Mat {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}
+
+function baseTransform(fit: ProductFit, lm: P[], hairline: Hairline, tweak: Required<FitTweak>): Mat {
+  const { ux, uy, vx, vy, faceW, faceH } = faceFrame(lm);
   const eL = mid(lm[LM.eyeLOuter], lm[LM.eyeLInner]);
   const eR = mid(lm[LM.eyeRInner], lm[LM.eyeROuter]);
-  let ux = eR.x - eL.x;
-  let uy = eR.y - eL.y;
-  const ul = Math.hypot(ux, uy) || 1;
-  ux /= ul;
-  uy /= ul;
-  if (L.x > R.x) {
-    ux = -ux;
-    uy = -uy;
-  }
-  const vx = -uy;
-  const vy = ux;
   const down = (tweak.lift / 100) * faceH;
   const H = { x: hairline.point.x + vx * down, y: hairline.point.y + vy * down };
   const s = tweak.size;
-  const left = L.x <= R.x ? L : R;
-  const right = L.x <= R.x ? R : L;
   const along = (p: P, k: number, v: number): P => ({ x: p.x + ux * k + vx * v, y: p.y + uy * k + vy * v });
 
   if (fit.kind === "wig") {

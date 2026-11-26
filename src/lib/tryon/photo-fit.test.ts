@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { apply, cutout, findHairline, fitTransform, LM, prepareProduct, type Img, type P } from "./photo-fit.ts";
+import { apply, cutout, faceFrame, findHairline, fitTransform, LM, prepareProduct, type Img, type P } from "./photo-fit.ts";
 
 function canvas(w: number, h: number, bg: [number, number, number]): Img {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -85,6 +85,35 @@ describe("fitting", () => {
     const fit = { kind: "hat" as const, mask: new Uint8Array(1), width: 1, height: 1, mannequin: false, anchors: [{ x: 0, y: 50 }, { x: 100, y: 50 }] };
     const y0 = apply(fitTransform(fit, lm, hairline, { lift: 0, size: 1 }), { x: 50, y: 50 }).y;
     const y1 = apply(fitTransform(fit, lm, hairline, { lift: 5, size: 1 }), { x: 50, y: 50 }).y;
-    assert.ok(Math.abs(y1 - y0 - 5) < 1e-6, `moved ${y1 - y0}`);
+    const expected = faceFrame(lm).faceH * 0.05; // 5% of face height
+    assert.ok(Math.abs(y1 - y0 - expected) < 1e-6, `moved ${y1 - y0}, expected ${expected}`);
+  });
+});
+
+describe("learning how a product sits", async () => {
+  const { composite, register } = await import("./fit-learn.ts");
+  const { maskedRGBA } = await import("./photo-fit.ts");
+  it("recovers a known fit from a photo of someone wearing it", () => {
+    // A synthetic person (skin oval on grey) and a two-tone hat product on a plain backdrop.
+    const person = canvas(240, 300, [90, 95, 100]);
+    fill(person, (x, y) => (x - 120) ** 2 / 2500 + (y - 160) ** 2 / 4900 < 1, [176, 132, 104]);
+    const lm: P[] = [];
+    const set = (k: number, x: number, y: number) => (lm[k] = { x, y });
+    set(LM.eyeLOuter, 95, 150); set(LM.eyeLInner, 112, 150); set(LM.eyeRInner, 128, 150); set(LM.eyeROuter, 145, 150);
+    set(LM.chin, 120, 228); set(LM.cheekL, 72, 165); set(LM.cheekR, 168, 165); set(LM.browsMid, 120, 135);
+    set(LM.foreheadTop, 120, 100); set(1, 120, 185); set(168, 120, 148);
+    const prod = canvas(160, 120, [238, 238, 238]);
+    fill(prod, (x, y) => (x - 80) ** 2 / 3600 + (y - 80) ** 2 / 2500 < 1 && y < 80, [40, 70, 150]);
+    fill(prod, (x, y) => y >= 70 && y < 86 && x > 15 && x < 145, [200, 40, 40]);
+    const fit = prepareProduct(prod, "hat")!;
+    const art = { data: maskedRGBA(prod, fit.mask), width: 160, height: 120 };
+    const hairline = { point: { x: 120, y: 105 }, found: true };
+    const truth = { lift: 6, size: 1.1, dx: -3, roll: 0 };
+    const worn = { ...person, data: new Uint8ClampedArray(person.data) };
+    composite(worn, art, fitTransform(fit, lm, hairline, truth, false));
+    const r = register(worn, lm, hairline, { fit, rgba: art });
+    assert.ok(Math.abs(r.tweak.lift - truth.lift) < 1.5, `lift ${r.tweak.lift}`);
+    assert.ok(Math.abs(r.tweak.size - truth.size) < 0.04, `size ${r.tweak.size}`);
+    assert.ok(Math.abs(r.tweak.dx - truth.dx) < 1.5, `dx ${r.tweak.dx}`);
   });
 });

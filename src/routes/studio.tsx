@@ -76,6 +76,30 @@ function Studio() {
           sale. The embed is a link into the mirror.
         </p>
 
+        {data.events.some((e) => e.kind === "fit-tweak") && (
+          <div className="mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-line/40 p-4 text-sm">
+            <span>
+              Shoppers adjusted photo try-ons {data.events.filter((e) => e.kind === "fit-tweak").length} times. Their adjustments
+              teach the fit.
+            </span>
+            <button
+              type="button"
+              className="min-h-11 rounded-full bg-ink px-4 text-paper"
+              onClick={() => {
+                const rows = data.events
+                  .filter((e) => e.kind === "fit-tweak" && e.tweak)
+                  .map((e) => ({ category: e.category, productId: e.productId, at: e.at, ...e.tweak }));
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" }));
+                a.download = `isibuko-fit-tweaks-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+              }}
+            >
+              Download fit data for training
+            </button>
+          </div>
+        )}
+
         <section className="mt-10 grid gap-6 lg:grid-cols-5">
           <form
             className="rounded-3xl border border-line/40 p-5 lg:col-span-2"
