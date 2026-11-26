@@ -57,10 +57,10 @@ function Rail() {
       <Nav />
       <div className="mx-auto max-w-6xl px-5 py-10">
         <p className="text-sm tracking-widest text-clay uppercase">Click it. It goes on.</p>
-        <h1 className="font-display mt-3 max-w-3xl text-5xl leading-tight">Click the photograph.</h1>
+        <h1 className="font-display mt-3 max-w-3xl text-5xl leading-tight">Pick a piece.</h1>
         <p className="mt-4 max-w-2xl text-ink-muted">
-          Wigs, nails, glasses and clothes are real pictures, not a drawn body. Tap one to put it on
-          a still of you. Or paste a shop link that has its own photograph.
+          Wigs, nails, glasses and clothes. Tap one to wear it live in the mirror, or paste a shop
+          link to add that product to the rail.
         </p>
 
         <form className="mt-8 flex flex-col gap-3 sm:flex-row" onSubmit={(event) => void onSubmit(event)}>

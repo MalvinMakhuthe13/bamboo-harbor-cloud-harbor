@@ -51,6 +51,8 @@ export type TryEvent = {
   productName: string;
   size: string | null;
   source: "live-scan" | "height-prior";
+  /** What happened. Older events have no kind and count as a try. */
+  kind?: "try" | "snapshot" | "shop-click";
 };
 
 export type Wardrobe = {

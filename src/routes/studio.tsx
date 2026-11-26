@@ -25,8 +25,13 @@ function Studio() {
   const [copied, setCopied] = useState<string | null>(null);
 
   const counts = new Map<string, number>();
+  const clicks = new Map<string, number>();
   for (const event of data.events) {
-    counts.set(event.productId, (counts.get(event.productId) ?? 0) + 1);
+    if (event.kind === "shop-click") {
+      clicks.set(event.productId, (clicks.get(event.productId) ?? 0) + 1);
+    } else if (!event.kind || event.kind === "try") {
+      counts.set(event.productId, (counts.get(event.productId) ?? 0) + 1);
+    }
   }
 
   function addProduct() {
@@ -66,8 +71,9 @@ function Studio() {
         <p className="text-sm tracking-widest text-clay uppercase">For the shop, on this device</p>
         <h1 className="font-display mt-3 text-5xl">Studio</h1>
         <p className="mt-3 max-w-2xl text-ink-muted">
-          Catalogue and try-on counts stay in this browser. A still is sent only when someone taps a
-          piece in the mirror, to make that photograph. The embed is a link into the mirror.
+          Catalogue, try-ons and shop clicks stay in this browser. Try-on runs on the shopper's phone,
+          so nothing is uploaded. Shop clicks carry Isibuko's tags, so a partner shop can credit the
+          sale. The embed is a link into the mirror.
         </p>
 
         <section className="mt-10 grid gap-6 lg:grid-cols-5">
@@ -151,7 +157,7 @@ function Studio() {
                       <p className="font-display text-xl">{product.name}</p>
                       <p className="text-sm text-ink-muted">
                         {CATEGORY_LABEL[product.category]} · {MATERIAL_LABEL[product.material]} · tried{" "}
-                        {counts.get(product.id) ?? 0}
+                        {counts.get(product.id) ?? 0} · shop clicks {clicks.get(product.id) ?? 0}
                       </p>
                       <p className="mt-1 text-sm">{product.blurb}</p>
                       {product.sizes.length > 0 && (

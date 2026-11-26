@@ -1,427 +1,458 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Nav } from "@/components/site/Nav";
-import { CATEGORY_LABEL, findProduct } from "@/lib/tryon/catalog";
-import { mintLucyToken } from "@/lib/tryon/lucy";
-import { renderTryOn } from "@/lib/tryon/render-tryon";
+import { CATEGORY_LABEL, CATEGORY_ORDER, findProduct } from "@/lib/tryon/catalog";
+import type { EngineHandle } from "@/lib/tryon/engine";
+import { matchSize, priorFromHeight } from "@/lib/tryon/math";
+import { trackedShopUrl } from "@/lib/tryon/referral";
 import { useWardrobe } from "@/lib/tryon/store";
-import type { Category, Product } from "@/lib/tryon/types";
+import type {
+  Category,
+  FitResult,
+  LiveMetrics,
+  NailShape,
+  Product,
+  TryEvent,
+  TryonState,
+  WigStyle,
+} from "@/lib/tryon/types";
 
-const PERSON_KEY = "isibuko-person";
+/**
+ * The mirror. Everything runs on the shopper's phone: MediaPipe tracks face,
+ * hands and body; Three.js draws the piece with hair and cloth physics; the
+ * fit maths turns the scan into centimetres and a size. Nothing is streamed to
+ * a paid model, so a try-on costs nothing per second.
+ */
 
-const SAMPLES = [
-  { id: "a", label: "Shopper in white", src: "/people/shopper-a.jpg" },
-  { id: "b", label: "Shopper in a knit", src: "/people/shopper-b.jpg" },
-];
+const WIG_STYLES: WigStyle[] = ["straight", "bob", "braids"];
+const NAIL_SHAPES: NailShape[] = ["almond", "square", "stiletto"];
 
-const RANK: Record<string, number> = {
-  wig: 0,
-  nails: 1,
-  hat: 2,
-  glasses: 3,
-  shirt: 4,
-  pants: 5,
-};
-
-type LucyHandle = {
-  disconnect: () => void;
-  set: (state: { prompt: string; image: File | string; enhance: false }) => Promise<unknown>;
-};
+type Shot = { url: string; productName: string };
 
 export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const { data, commit } = useWardrobe();
+  const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const liveVideoRef = useRef<HTMLVideoElement>(null);
-  const cameraRef = useRef<MediaStream | null>(null);
-  const lucyRef = useRef<LucyHandle | null>(null);
-  const [person, setPerson] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<EngineHandle | null>(null);
+  const stateRef = useRef<TryonState | null>(null);
+
   const [activeId, setActiveId] = useState(initialProductId ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Category | "all">("all");
+  const [status, setStatus] = useState("Getting the mirror ready…");
+  const [metrics, setMetrics] = useState<LiveMetrics | null>(null);
   const [camOn, setCamOn] = useState(false);
-  const [liveOn, setLiveOn] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [shot, setShot] = useState<Shot | null>(null);
 
-  const pieces = data.products
-    .filter((item) => Boolean(item.image))
-    .sort((a, b) => (RANK[a.category] ?? 9) - (RANK[b.category] ?? 9));
-  const active = pieces.find((item) => item.id === activeId) ?? null;
+  const product = findProduct(data.products, activeId || undefined);
+
+  const [color, setColor] = useState(product.color);
+  const [style, setStyle] = useState<WigStyle>(product.style ?? "straight");
+  const [nailShape, setNailShape] = useState<NailShape>(product.nailShape ?? "almond");
+  const [hairLength, setHairLength] = useState(1);
+  const [sway, setSway] = useState(0.55);
+  const [wigLift, setWigLift] = useState(0);
+  const [chosenSize, setChosenSize] = useState<string | null>(null);
+
+  // Reset the look controls whenever a different piece goes on.
+  useEffect(() => {
+    setColor(product.color);
+    setStyle(product.style ?? "straight");
+    setNailShape(product.nailShape ?? "almond");
+    setChosenSize(null);
+  }, [product.id, product.color, product.style, product.nailShape]);
+
+  const body = metrics?.body ?? priorFromHeight(data.heightCm, data.headCircCm);
+  const fit: FitResult | null = useMemo(
+    () =>
+      product.sizes.length
+        ? matchSize(product.sizes, {
+            chestCm: body.chestCm,
+            waistCm: body.waistCm,
+            shoulderCm: body.shoulderCm,
+            headCircCm: body.headCircCm,
+            wristCm: body.wristCm,
+            fingerCm: body.fingerCm,
+            faceWidthCm: body.faceWidthCm,
+            hipCm: body.hipCm,
+          })
+        : null,
+    [product.sizes, body],
+  );
+  const wornLabel = chosenSize ?? fit?.size ?? null;
+  const worn = product.sizes.find((row) => row.label === wornLabel) ?? null;
+
+  // The engine reads this every frame, so it lives in a ref, not in React state.
+  stateRef.current = {
+    productId: product.id,
+    category: product.category,
+    color,
+    material: product.material,
+    style,
+    nailShape,
+    wigSize: 1,
+    wigLift,
+    hairLength,
+    sway,
+    heightCm: data.heightCm,
+    headCircCm: data.headCircCm,
+    wornChest: worn?.chest ?? null,
+    wornWaist: worn?.waist ?? null,
+    wornHip: worn?.hip ?? null,
+  };
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(PERSON_KEY);
-      if (saved?.startsWith("data:image/")) setPerson(saved);
-    } catch {
-      /* private mode */
-    }
-  }, []);
-
-  useEffect(() => {
-    let stream: MediaStream | null = null;
+    const stage = stageRef.current;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!stage || !video || !canvas) return;
+    let handle: EngineHandle | null = null;
     let dead = false;
-    if (!navigator.mediaDevices?.getUserMedia) return;
-    void navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: "user" }, audio: false })
-      .then((next) => {
-        if (dead) {
-          next.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        stream = next;
-        cameraRef.current = next;
-        const video = videoRef.current;
-        if (video) {
-          video.srcObject = next;
-          void video.play().catch(() => undefined);
-        }
-        setCamOn(true);
+    // Loaded in the browser only: the trackers and WebGL have no business on the server.
+    void import("@/lib/tryon/engine")
+      .then(({ startEngine }) => {
+        if (dead) return;
+        handle = startEngine({
+          stage,
+          video,
+          canvas,
+          getState: () => stateRef.current as TryonState,
+          onMetrics: (next) => setMetrics(next),
+          onStatus: (next) => setStatus(next),
+        });
+        engineRef.current = handle;
       })
-      .catch(() => setCamOn(false));
+      .catch((caught: unknown) => {
+        setError(caught instanceof Error ? caught.message : "This browser could not start the 3D mirror.");
+      });
     return () => {
       dead = true;
-      stream?.getTracks().forEach((track) => track.stop());
-      lucyRef.current?.disconnect();
-      lucyRef.current = null;
+      handle?.dispose();
+      engineRef.current = null;
     };
   }, []);
 
-  function stopLive() {
-    lucyRef.current?.disconnect();
-    lucyRef.current = null;
-    setLiveOn(false);
-    setNote("Live stopped. A photograph still works.");
-  }
-
-  async function startLive() {
-    setError(null);
-    setBusy(true);
-    setNote("Starting Lucy. The camera is edited as it streams.");
-    try {
-      const probe = await mintLucyToken();
-      if (!probe.ok) {
-        setError(probe.error);
-        setNote(null);
-        return;
-      }
-      cameraRef.current?.getTracks().forEach((track) => track.stop());
-      cameraRef.current = null;
-      const { createDecartClient, models } = await import("@decartai/sdk");
-      const model = models.realtime("lucy-vton-latest");
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: "user",
-          frameRate: model.fps,
-          width: model.width,
-          height: model.height,
-        },
-      });
-      cameraRef.current = stream;
-      const client = createDecartClient({
-        apiKeyProvider: async () => {
-          const next = await mintLucyToken();
-          if (!next.ok) throw new Error(next.error);
-          return next.token;
-        },
-      });
-      const session = await client.realtime.connect(stream, {
-        model,
-        mirror: "auto",
-        onRemoteStream: (edited: MediaStream) => {
-          const video = liveVideoRef.current;
-          if (!video) return;
-          video.srcObject = edited;
-          void video.play().catch(() => undefined);
-          setLiveOn(true);
-        },
-      });
-      lucyRef.current = {
-        disconnect: () => {
-          session.disconnect();
-          stream.getTracks().forEach((track) => track.stop());
-        },
-        set: (state) => session.set(state),
-      };
-      setLiveOn(true);
-      setResult(null);
-      setNote("Live. Tap a photograph. It goes on the camera. This bills Decart by the second and stops after three minutes.");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The live mirror did not start.");
-      setNote(null);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function remember(next: string) {
-    setPerson(next);
-    setResult(null);
+  async function openCamera() {
     setError(null);
     try {
-      sessionStorage.setItem(PERSON_KEY, next);
+      await engineRef.current?.startCamera();
+      setCamOn(true);
     } catch {
-      /* quota */
+      setError("The camera did not open. Allow camera access for this site and try again.");
     }
   }
 
-  function capture() {
+  function closeCamera() {
+    engineRef.current?.stopCamera();
+    setCamOn(false);
+  }
+
+  function log(kind: TryEvent["kind"], target: Product, size: string | null) {
+    commit((current) => ({
+      ...current,
+      events: [
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          at: Date.now(),
+          productId: target.id,
+          productName: target.name,
+          size,
+          source: metrics?.body.source ?? "height-prior",
+          kind,
+        },
+        ...current.events,
+      ].slice(0, 200),
+    }));
+  }
+
+  function wear(next: Product) {
+    setActiveId(next.id);
+    setShot(null);
+    log("try", next, null);
+  }
+
+  /** Mirror the camera frame and the 3D layer into one picture, the way the shopper sees it. */
+  function snapshot() {
     const video = videoRef.current;
-    if (!video?.videoWidth) {
-      setError("The camera has no frame yet.");
-      return;
-    }
-    remember(drawCover(video, 768));
-    setNote("This frame is the one that gets the piece. The live camera is not sent.");
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    // Wait for the engine's next render so the WebGL buffer still holds the frame.
+    requestAnimationFrame(() => {
+      const w = canvas.width;
+      const h = canvas.height;
+      if (!w || !h) return;
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = h;
+      const ctx = out.getContext("2d");
+      if (!ctx) return;
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      if (camOn && video?.videoWidth) ctx.drawImage(video, 0, 0, w, h);
+      else {
+        ctx.fillStyle = "#14110e";
+        ctx.fillRect(0, 0, w, h);
+      }
+      ctx.drawImage(canvas, 0, 0, w, h);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "rgba(20,17,14,0.55)";
+      ctx.fillRect(0, h - 44, w, 44);
+      ctx.fillStyle = "#f3eadf";
+      ctx.font = "600 18px system-ui, sans-serif";
+      ctx.fillText(`Isibuko · ${product.name}${wornLabel ? ` · ${wornLabel}` : ""}`, 16, h - 16);
+      setShot({ url: out.toDataURL("image/jpeg", 0.9), productName: product.name });
+      log("snapshot", product, wornLabel);
+    });
   }
 
-  async function useFile(file: File | undefined) {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Choose a photograph.");
-      return;
-    }
-    const bitmap = await createImageBitmap(file);
-    remember(bitmapToJpeg(bitmap, 768));
-    setNote("Your photograph stays in this tab until you clear it.");
-  }
-
-  async function useSample(src: string) {
-    setBusy(true);
-    setError(null);
+  async function shareShot() {
+    if (!shot) return;
     try {
-      remember(await urlToJpeg(src, 768));
-      setNote("Sample shopper. Click a wig, nails, or a shirt.");
-    } catch {
-      setError("That sample photograph did not load.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function wear(product: Product) {
-    if (!product.image) {
-      setError("That piece has no photograph.");
-      return;
-    }
-    setActiveId(product.id);
-    if (lucyRef.current) {
-      await wearLive(product);
-      return;
-    }
-    if (!person) {
-      setActiveId(product.id);
-      setError("Use a photo of you first, or tap a sample shopper.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setActiveId(product.id);
-    setNote(`Putting ${product.name} on the photograph.`);
-    try {
-      const local = product.image.startsWith("/");
-      const out = await renderTryOn({
-        data: {
-          person,
-          productName: product.name,
-          category: product.category,
-          productData: local ? await urlToJpeg(product.image, 768) : undefined,
-          productUrl: product.image.startsWith("https://") ? product.image : undefined,
-        },
-      });
-      if (!out.ok) {
-        setError(out.error);
-        setNote(null);
+      const blob = await (await fetch(shot.url)).blob();
+      const file = new File([blob], `isibuko-${product.id}.jpg`, { type: "image/jpeg" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: `Me in ${shot.productName}` });
         return;
       }
-      setResult(out.image);
-      setNote(`${product.name} is on the photograph. It is a picture, not a tape measure.`);
-      commit((current) => ({
-        ...current,
-        events: [
-          {
-            id: `${Date.now()}`,
-            at: Date.now(),
-            productId: product.id,
-            productName: product.name,
-            size: null,
-            source: "live-scan" as const,
-          },
-          ...current.events,
-        ].slice(0, 200),
-      }));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The photograph could not be made.");
-      setNote(null);
-    } finally {
-      setBusy(false);
+    } catch {
+      /* fall through to download */
     }
+    const a = document.createElement("a");
+    a.href = shot.url;
+    a.download = `isibuko-${product.id}.jpg`;
+    a.click();
   }
 
-  async function wearLive(product: Product) {
-    const session = lucyRef.current;
-    if (!session || !product.image) return;
-    setBusy(true);
-    setError(null);
-    setNote(`Putting ${product.name} on the live camera.`);
-    try {
-      const image = product.image.startsWith("https://")
-        ? product.image
-        : new File([await (await fetch(product.image)).blob()], `${product.id}.jpg`, { type: "image/jpeg" });
-      await session.set({ prompt: lucyPrompt(product.category, product.name), image, enhance: false });
-      setNote(`${product.name} is on the live camera. Tap another photograph to switch.`);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "That piece did not go on.");
-    } finally {
-      setBusy(false);
-    }
+  function buy() {
+    const url = trackedShopUrl(product, wornLabel);
+    if (!url) return;
+    log("shop-click", product, wornLabel);
+    window.open(url, "_blank", "noopener");
   }
 
-  const showing = liveOn ? null : result ?? person;
+  const shopUrl = trackedShopUrl(product, wornLabel);
+  const pieces = data.products
+    .filter((item) => filter === "all" || item.category === filter)
+    .sort((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
+  const presentCategories = CATEGORY_ORDER.filter((cat) => data.products.some((p) => p.category === cat));
+  const tracking = metrics
+    ? [
+        metrics.face ? "face" : null,
+        metrics.hands ? `${metrics.hands} hand${metrics.hands > 1 ? "s" : ""}` : null,
+        metrics.pose ? "body" : null,
+      ].filter(Boolean)
+    : [];
 
   return (
     <main className="min-h-screen bg-paper text-ink">
       <Nav />
-      <div className="mx-auto max-w-6xl px-5 py-8">
-        <p className="text-sm tracking-widest text-clay uppercase">Lucy VTON, or a photograph</p>
-        <h1 className="font-display mt-3 max-w-3xl text-4xl leading-tight md:text-5xl">
-          Tap a photograph. It goes on.
+      <div className="mx-auto max-w-6xl px-5 py-6">
+        <p className="text-sm tracking-widest text-clay uppercase">Live mirror · runs on your phone</p>
+        <h1 className="font-display mt-2 max-w-3xl text-3xl leading-tight md:text-5xl">
+          Wear it before you buy it.
         </h1>
-        <p className="mt-3 max-w-2xl text-ink-muted">
-          Start live and Lucy edits the camera as it streams. Tap a wig, nails, or a shirt and that
-          photograph is the garment. Without a Decart key, the same tap makes one still instead.
-        </p>
 
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <section>
-            <div className="relative overflow-hidden rounded-[28px] bg-ink">
-              <video
-                ref={liveVideoRef}
-                className={`aspect-video w-full object-cover ${liveOn ? "" : "hidden"}`}
-                autoPlay
-                muted
-                playsInline
-              />
+            <div
+              ref={stageRef}
+              className="relative aspect-[3/4] w-full scale-x-[-1] overflow-hidden rounded-[28px] bg-ink md:aspect-[4/3]"
+            >
               <video
                 ref={videoRef}
-                className={`aspect-[3/4] w-full scale-x-[-1] object-cover ${showing || liveOn ? "hidden" : ""}`}
+                className={`absolute inset-0 h-full w-full object-cover ${camOn ? "" : "opacity-0"}`}
                 autoPlay
                 muted
                 playsInline
               />
-              {showing && (
-                <img
-                  src={showing}
-                  alt={result ? `You wearing ${active?.name ?? "the piece"}` : "Your photograph"}
-                  className="aspect-[3/4] w-full object-cover"
-                />
-              )}
-              {!showing && !liveOn && !camOn && (
-                <div className="absolute inset-0 grid place-items-center px-6 text-center text-paper">
-                  Camera is off. Start live, upload a photograph, or use a sample shopper.
-                </div>
-              )}
-              {busy && (
-                <div className="absolute inset-0 grid place-items-center bg-ink/55 px-6 text-center text-paper">
-                  {liveOn ? "Putting it on…" : "Working…"}
-                </div>
-              )}
+              <canvas ref={canvasRef} className="absolute" />
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              {liveOn ? (
-                <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={stopLive}>
-                  Stop live
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {camOn ? (
+                <button type="button" className="min-h-11 rounded-full border border-line/60 px-5" onClick={closeCamera}>
+                  Camera off
                 </button>
               ) : (
-                <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={() => void startLive()} disabled={busy}>
-                  Start live
+                <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={() => void openCamera()}>
+                  Open camera
                 </button>
               )}
-              {!person && camOn && !liveOn && (
-                <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={capture}>
-                  Use this frame
+              <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={snapshot}>
+                Take a picture
+              </button>
+              {shopUrl ? (
+                <button type="button" className="min-h-11 rounded-full bg-clay px-5 text-paper" onClick={buy}>
+                  Buy{wornLabel ? ` size ${wornLabel}` : ""}
+                  {product.priceZar ? ` · R${product.priceZar.toLocaleString("en-ZA")}` : ""}
                 </button>
-              )}
-              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line/60 px-5">
-                Upload a photo
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="user"
-                  className="sr-only"
-                  onChange={(event) => void useFile(event.target.files?.[0])}
-                />
-              </label>
-              {person && (
-                <button
-                  type="button"
-                  className="min-h-11 rounded-full border border-line/60 px-5"
-                  onClick={() => {
-                    setPerson(null);
-                    setResult(null);
-                    setNote(null);
-                    try {
-                      sessionStorage.removeItem(PERSON_KEY);
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                >
-                  Clear photo
-                </button>
-              )}
-              {result && (
-                <button
-                  type="button"
-                  className="min-h-11 rounded-full border border-line/60 px-5"
-                  onClick={() => setResult(null)}
-                >
-                  Show your photo
-                </button>
+              ) : null}
+              {metrics && (
+                <span className="text-xs text-ink-muted">
+                  {tracking.length ? `Tracking ${tracking.join(", ")}` : camOn ? "Step into frame" : "Mannequin"} ·{" "}
+                  {metrics.fps} fps
+                </span>
               )}
             </div>
-            {error && <p className="mt-3 text-sm text-clay">{error}</p>}
-            {note && !error && <p className="mt-3 text-sm text-ink-muted">{note}</p>}
+            {error ? (
+              <p className="mt-3 text-sm text-clay">{error}</p>
+            ) : (
+              <p className="mt-3 text-sm text-ink-muted">{status}</p>
+            )}
+
+            {shot && (
+              <div className="mt-4 rounded-3xl border border-line/30 p-3">
+                <img src={shot.url} alt={`You wearing ${shot.productName}`} className="w-full rounded-2xl" />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="min-h-11 rounded-full bg-ink px-5 text-paper" onClick={() => void shareShot()}>
+                    Share or save
+                  </button>
+                  <button type="button" className="min-h-11 rounded-full border border-line/60 px-5" onClick={() => setShot(null)}>
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
 
-          <aside>
-            <p className="text-sm text-ink-muted">Start from a sample if you are not in front of a camera.</p>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              {SAMPLES.map((sample) => (
-                <button key={sample.id} type="button" className="text-left" onClick={() => void useSample(sample.src)}>
-                  <img src={sample.src} alt="" className="aspect-[3/4] w-full rounded-2xl object-cover" />
-                  <span className="mt-1 block text-sm">{sample.label}</span>
-                </button>
-              ))}
+          <aside className="space-y-5">
+            <div>
+              <p className="text-xs tracking-wide text-ink-muted uppercase">{CATEGORY_LABEL[product.category]}</p>
+              <h2 className="font-display text-2xl leading-tight">{product.name}</h2>
+              <p className="mt-1 text-sm text-ink-muted">{product.blurb}</p>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-semibold">Your size</h3>
+              {fit ? (
+                <>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {product.sizes.map((row) => (
+                      <button
+                        key={row.label}
+                        type="button"
+                        onClick={() => setChosenSize(row.label)}
+                        className={`min-h-10 min-w-12 rounded-full border px-3 text-sm ${
+                          row.label === wornLabel ? "border-ink bg-ink text-paper" : "border-line/40"
+                        }`}
+                      >
+                        {row.label}
+                        {row.label === fit.size ? " ✓" : ""}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-sm">
+                    Best match <strong>{fit.size}</strong>
+                    {body.source === "live-scan" ? " from your live scan." : " from your height. Open the camera for a scan."}
+                  </p>
+                  {fit.warning && <p className="mt-1 text-sm text-clay">{fit.warning}</p>}
+                  <p className="mt-1 text-xs text-ink-muted">{fit.detail}</p>
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-ink-muted">One size. It follows your face, hands or body live.</p>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-sm font-semibold">Adjust the look</h3>
+              <label className="flex items-center justify-between gap-3 text-sm">
+                Colour
+                <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-9 w-14" />
+              </label>
+              {product.category === "wig" && (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    {WIG_STYLES.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setStyle(item)}
+                        className={`min-h-10 rounded-full border px-4 text-sm capitalize ${
+                          item === style ? "border-ink bg-ink text-paper" : "border-line/40"
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                  <Slider label="Length" min={0.5} max={1.8} step={0.05} value={hairLength} onChange={setHairLength} />
+                  <Slider label="Movement" min={0} max={1} step={0.05} value={sway} onChange={setSway} />
+                  <Slider label="Hairline" min={-2} max={2} step={0.1} value={wigLift} onChange={setWigLift} />
+                </>
+              )}
+              {product.category === "nails" && (
+                <div className="flex flex-wrap gap-2">
+                  {NAIL_SHAPES.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setNailShape(item)}
+                      className={`min-h-10 rounded-full border px-4 text-sm capitalize ${
+                        item === nailShape ? "border-ink bg-ink text-paper" : "border-line/40"
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <label className="flex items-center justify-between gap-3 text-sm">
+                Your height (cm)
+                <input
+                  type="number"
+                  min={120}
+                  max={220}
+                  value={data.heightCm}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    if (Number.isFinite(next) && next >= 120 && next <= 220) {
+                      commit((current) => ({ ...current, heightCm: next }));
+                    }
+                  }}
+                  className="w-20 rounded-lg border border-line/40 bg-transparent px-2 py-1 text-right"
+                />
+              </label>
+              <p className="text-xs text-ink-muted">
+                Height sets the scale of the scan, so centimetres come out right. Pinch hair or a necklace bead on
+                camera to move it.
+              </p>
             </div>
           </aside>
         </div>
 
         <div className="mt-8">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="font-display text-2xl">The piece</h2>
-            {active && (
-              <p className="text-sm text-ink-muted">
-                {CATEGORY_LABEL[active.category]} · {active.name}
-              </p>
-            )}
+          <div className="flex gap-2 overflow-x-auto pb-2">
+            {(["all", ...presentCategories] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setFilter(cat)}
+                className={`min-h-10 shrink-0 rounded-full border px-4 text-sm ${
+                  cat === filter ? "border-ink bg-ink text-paper" : "border-line/40"
+                }`}
+              >
+                {cat === "all" ? "All" : CATEGORY_LABEL[cat]}
+              </button>
+            ))}
           </div>
-          <ul className="mt-4 flex gap-3 overflow-x-auto pb-2">
+          <ul className="mt-3 flex gap-3 overflow-x-auto pb-2">
             {pieces.map((piece) => {
-              const on = piece.id === activeId;
+              const on = piece.id === product.id;
               return (
                 <li key={piece.id} className="w-28 shrink-0">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className={`w-full text-left ${on ? "opacity-100" : "opacity-90"}`}
-                    onClick={() => void wear(piece)}
-                  >
-                    <img
-                      src={piece.image}
-                      alt=""
-                      className={`aspect-[3/4] w-full rounded-2xl object-cover ${on ? "ring-2 ring-ink ring-offset-2" : ""}`}
-                    />
+                  <button type="button" className="w-full text-left" onClick={() => wear(piece)}>
+                    {piece.image ? (
+                      <img
+                        src={piece.image}
+                        alt=""
+                        className={`aspect-[3/4] w-full rounded-2xl object-cover ${on ? "ring-2 ring-ink ring-offset-2" : ""}`}
+                      />
+                    ) : (
+                      <span
+                        className={`block aspect-[3/4] w-full rounded-2xl ${on ? "ring-2 ring-ink ring-offset-2" : ""}`}
+                        style={{ background: piece.color }}
+                      />
+                    )}
                     <span className="mt-2 block text-xs tracking-wide text-ink-muted uppercase">
                       {CATEGORY_LABEL[piece.category]}
                     </span>
@@ -431,50 +462,35 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
               );
             })}
           </ul>
-          {initialProductId && !findProduct(data.products, initialProductId).image && (
-            <p className="mt-3 text-sm text-ink-muted">That piece has no photograph yet, so it cannot go on.</p>
-          )}
         </div>
       </div>
     </main>
   );
 }
 
-function lucyPrompt(category: Category, name: string): string {
-  if (category === "shirt") return `Substitute the upper body garment with ${name}.`;
-  if (category === "pants") return `Substitute the lower body garment with ${name}.`;
-  if (category === "wig") return `Substitute the hair with ${name}.`;
-  return `Add ${name} to the outfit.`;
-}
-
-function drawCover(video: HTMLVideoElement, max: number): string {
-  const scale = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-  ctx.translate(canvas.width, 0);
-  ctx.scale(-1, 1);
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.82);
-}
-
-function bitmapToJpeg(bitmap: ImageBitmap, max: number): string {
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL("image/jpeg", 0.82);
-}
-
-async function urlToJpeg(src: string, max: number): Promise<string> {
-  const res = await fetch(src);
-  if (!res.ok) throw new Error("Photograph missing");
-  const bitmap = await createImageBitmap(await res.blob());
-  return bitmapToJpeg(bitmap, max);
+function Slider(props: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="flex justify-between">
+        {props.label}
+        <span className="text-ink-muted">{props.value.toFixed(2)}</span>
+      </span>
+      <input
+        type="range"
+        min={props.min}
+        max={props.max}
+        step={props.step}
+        value={props.value}
+        onChange={(e) => props.onChange(Number(e.target.value))}
+        className="mt-1 w-full"
+      />
+    </label>
+  );
 }
