@@ -173,8 +173,13 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
     }
 
     const claimed = await sql.query<{ id: string }>(
-      "update isibuko_learning_submissions set status = 'processing', updated_at = now() " +
-        "where id = $1 and user_id = $2 and status = 'rights_review' returning id",
+      "update isibuko_learning_submissions s set status = 'processing', updated_at = now() " +
+        "where s.id = $1 and s.user_id = $2 and s.status = 'rights_review' " +
+        "and exists (select 1 from isibuko_learning_permissions p where p.submission_id = s.id and p.user_id = s.user_id " +
+        "and p.allows_ai_analysis = true and p.allows_knowledge_retention = true and p.rights_basis is not null " +
+        "and length(trim(p.rights_holder)) > 0 and length(trim(p.agreement_reference)) > 0 " +
+        "and length(trim(p.consent_id)) > 0 and (s.content_contains_people = false or p.allows_person_imagery = true) " +
+        "and p.revoked_at is null and (p.expires_at is null or p.expires_at > now())) returning s.id",
       [data.submissionId, context.userId],
     );
     if (!claimed[0]) throw new Error("This submission is already being processed.");
