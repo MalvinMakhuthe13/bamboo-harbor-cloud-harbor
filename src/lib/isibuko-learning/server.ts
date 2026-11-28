@@ -95,6 +95,7 @@ export const listLearningSubmissions = createServerFn({ method: "GET" })
     return sql.query<{
       id: string;
       content_url: string | null;
+      source_platform: string;
       media_kind: string;
       domain: string;
       status: string;
@@ -102,7 +103,7 @@ export const listLearningSubmissions = createServerFn({ method: "GET" })
       creator_handle: string | null;
       submitted_at: string;
     }>(
-      "select id, content_url, media_kind, domain, status, rights_status, creator_handle, submitted_at " +
+      "select id, content_url, source_platform, media_kind, domain, status, rights_status, creator_handle, submitted_at " +
         "from isibuko_learning_submissions where user_id = $1 and status <> 'deleted' " +
         "order by submitted_at desc limit 100",
       [context.userId],
