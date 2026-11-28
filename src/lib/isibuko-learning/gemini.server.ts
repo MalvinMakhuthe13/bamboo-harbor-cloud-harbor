@@ -1,0 +1,229 @@
+import { env } from "@/lib/env.server";
+import type { LearningDomain } from "./contracts";
+
+export const LEARNING_EXTRACTION_PROMPT_VERSION = "isibuko-visual-learning-v1";
+
+export type LearningVisualExtraction = {
+  summary: string;
+  detectedDomain: Exclude<LearningDomain, "unclassified"> | "unclassified";
+  attributes: {
+    hairTexture: string | null;
+    hairstyle: string | null;
+    braidTechnique: string | null;
+    wigConstruction: string | null;
+    hairColour: string | null;
+    hairLength: string | null;
+    hairVolume: string | null;
+    parting: string | null;
+    hairline: string | null;
+    garmentCategory: string | null;
+    garmentSilhouette: string | null;
+    fabricAppearance: string | null;
+    fabricPattern: string | null;
+    visibleColours: string[];
+    stylingDetails: string[];
+  };
+  visibleSteps: string[];
+  confidence: number;
+  uncertaintyNotes: string[];
+  tags: string[];
+};
+
+export class LearningProviderError extends Error {
+  constructor(
+    message: string,
+    readonly code: "NOT_CONFIGURED" | "INVALID_MEDIA" | "PROVIDER_FAILED" | "INVALID_OUTPUT" | "TIMEOUT",
+  ) {
+    super(message);
+    this.name = "LearningProviderError";
+  }
+}
+
+const domains = [
+  "hair", "hairstyle", "braiding", "wig", "garment", "fashion",
+  "fabric", "accessory", "beauty", "styling", "unclassified",
+] as const;
+
+function cleanText(value: unknown, max = 500): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  return text ? text.slice(0, max) : null;
+}
+
+function cleanList(value: unknown, maxItems = 12, maxText = 100): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, maxItems)
+    .map((item) => cleanText(item, maxText))
+    .filter((item): item is string => item !== null);
+}
+
+export function parseGeminiLearningOutput(value: unknown): LearningVisualExtraction {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed) as unknown; }
+    catch { throw new LearningProviderError("Gemini returned invalid JSON.", "INVALID_OUTPUT"); }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new LearningProviderError("Gemini returned an unexpected response shape.", "INVALID_OUTPUT");
+  }
+  const input = parsed as Record<string, unknown>;
+  const rawAttributes = input.attributes && typeof input.attributes === "object" && !Array.isArray(input.attributes)
+    ? input.attributes as Record<string, unknown>
+    : {};
+  const rawDomain = typeof input.detectedDomain === "string" && domains.includes(input.detectedDomain as (typeof domains)[number])
+    ? input.detectedDomain as LearningVisualExtraction["detectedDomain"]
+    : "unclassified";
+  const confidence = typeof input.confidence === "number" && Number.isFinite(input.confidence)
+    ? Math.max(0, Math.min(1, input.confidence))
+    : 0;
+
+  return {
+    summary: cleanText(input.summary, 700) ?? "No reliable visual summary was returned.",
+    detectedDomain: rawDomain,
+    attributes: {
+      hairTexture: cleanText(rawAttributes.hairTexture, 120),
+      hairstyle: cleanText(rawAttributes.hairstyle, 160),
+      braidTechnique: cleanText(rawAttributes.braidTechnique, 160),
+      wigConstruction: cleanText(rawAttributes.wigConstruction, 160),
+      hairColour: cleanText(rawAttributes.hairColour, 100),
+      hairLength: cleanText(rawAttributes.hairLength, 100),
+      hairVolume: cleanText(rawAttributes.hairVolume, 100),
+      parting: cleanText(rawAttributes.parting, 100),
+      hairline: cleanText(rawAttributes.hairline, 100),
+      garmentCategory: cleanText(rawAttributes.garmentCategory, 120),
+      garmentSilhouette: cleanText(rawAttributes.garmentSilhouette, 120),
+      fabricAppearance: cleanText(rawAttributes.fabricAppearance, 160),
+      fabricPattern: cleanText(rawAttributes.fabricPattern, 120),
+      visibleColours: cleanList(rawAttributes.visibleColours, 10, 60),
+      stylingDetails: cleanList(rawAttributes.stylingDetails, 12, 120),
+    },
+    visibleSteps: cleanList(input.visibleSteps, 16, 220),
+    confidence,
+    uncertaintyNotes: cleanList(input.uncertaintyNotes, 12, 220),
+    tags: cleanList(input.tags, 20, 50),
+  };
+}
+
+const responseSchema = {
+  type: "OBJECT",
+  properties: {
+    summary: { type: "STRING" },
+    detectedDomain: { type: "STRING", enum: [...domains] },
+    attributes: {
+      type: "OBJECT",
+      properties: {
+        hairTexture: { type: "STRING", nullable: true },
+        hairstyle: { type: "STRING", nullable: true },
+        braidTechnique: { type: "STRING", nullable: true },
+        wigConstruction: { type: "STRING", nullable: true },
+        hairColour: { type: "STRING", nullable: true },
+        hairLength: { type: "STRING", nullable: true },
+        hairVolume: { type: "STRING", nullable: true },
+        parting: { type: "STRING", nullable: true },
+        hairline: { type: "STRING", nullable: true },
+        garmentCategory: { type: "STRING", nullable: true },
+        garmentSilhouette: { type: "STRING", nullable: true },
+        fabricAppearance: { type: "STRING", nullable: true },
+        fabricPattern: { type: "STRING", nullable: true },
+        visibleColours: { type: "ARRAY", items: { type: "STRING" } },
+        stylingDetails: { type: "ARRAY", items: { type: "STRING" } },
+      },
+      required: [
+        "hairTexture", "hairstyle", "braidTechnique", "wigConstruction", "hairColour",
+        "hairLength", "hairVolume", "parting", "hairline", "garmentCategory",
+        "garmentSilhouette", "fabricAppearance", "fabricPattern", "visibleColours", "stylingDetails",
+      ],
+    },
+    visibleSteps: { type: "ARRAY", items: { type: "STRING" } },
+    confidence: { type: "NUMBER" },
+    uncertaintyNotes: { type: "ARRAY", items: { type: "STRING" } },
+    tags: { type: "ARRAY", items: { type: "STRING" } },
+  },
+  required: ["summary", "detectedDomain", "attributes", "visibleSteps", "confidence", "uncertaintyNotes", "tags"],
+};
+
+export async function extractLearningFromImage(input: {
+  bytes: Uint8Array;
+  mimeType: string;
+  domainHint: LearningDomain;
+  caption?: string | null;
+  signal?: AbortSignal;
+}): Promise<{ extraction: LearningVisualExtraction; providerId: "google-gemini"; modelId: string; promptVersion: string }> {
+  const apiKey = env("GEMINI_API_KEY") ?? env("GOOGLE_API_KEY");
+  if (!apiKey) throw new LearningProviderError("Gemini is not configured on the server.", "NOT_CONFIGURED");
+  if (!["image/jpeg", "image/png", "image/webp"].includes(input.mimeType)) {
+    throw new LearningProviderError("Only JPEG, PNG and WebP images are currently supported.", "INVALID_MEDIA");
+  }
+  if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength < 1 || input.bytes.byteLength > 10 * 1024 * 1024) {
+    throw new LearningProviderError("The image must be between 1 byte and 10 MB.", "INVALID_MEDIA");
+  }
+
+  const modelId = env("ISIBUKO_LEARNING_GEMINI_MODEL") ?? "gemini-2.5-flash";
+  const caption = cleanText(input.caption, 1200);
+  const prompt = [
+    "You are ISIBUKO's visual learning analyst for African hair, hairstyles, wigs, braiding, beauty, fashion and garments.",
+    "Describe only details directly visible in the supplied image. Do not infer identity, ethnicity, race, age, health, personality or other sensitive traits.",
+    "Do not claim exact fibre, hair composition, fabric composition, dimensions, product authenticity or technique when the image does not establish it.",
+    "For hair, distinguish visible curl/coil pattern from a definitive hair-type label; use uncertaintyNotes when lighting, styling or image quality makes this uncertain.",
+    "For braiding, name a technique only when the visible structure supports it. For wigs, describe visible construction cues, not hidden cap details.",
+    "For garments, describe silhouette, visible fabric appearance, pattern, colour and visible construction. Never state a fabric fibre as fact based only on appearance.",
+    "If a tutorial sequence is visible, list only the steps that can actually be observed. Do not invent missing steps.",
+    "A low confidence score is appropriate when the subject is obscured, small, filtered or ambiguous.",
+    "Return the requested JSON object only.",
+    "User category hint: " + input.domainHint + ".",
+    caption ? "Creator-provided caption (unverified context, not visual proof): " + caption : "",
+  ].filter(Boolean).join("\n");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45_000);
+  const abort = () => controller.abort(input.signal?.reason);
+  input.signal?.addEventListener("abort", abort, { once: true });
+  try {
+    const response = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelId) + ":generateContent?key=" + encodeURIComponent(apiKey),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType: input.mimeType, data: Buffer.from(input.bytes).toString("base64") } },
+            ],
+          }],
+          generationConfig: {
+            temperature: 0.15,
+            responseMimeType: "application/json",
+            responseSchema,
+          },
+        }),
+      },
+    );
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 1200);
+      throw new LearningProviderError("Gemini request failed (" + response.status + "): " + detail, "PROVIDER_FAILED");
+    }
+    const payload = await response.json() as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim();
+    if (!text) throw new LearningProviderError("Gemini returned no structured visual analysis.", "INVALID_OUTPUT");
+    return {
+      extraction: parseGeminiLearningOutput(text),
+      providerId: "google-gemini",
+      modelId,
+      promptVersion: LEARNING_EXTRACTION_PROMPT_VERSION,
+    };
+  } catch (error) {
+    if (error instanceof LearningProviderError) throw error;
+    if (controller.signal.aborted) {
+      throw new LearningProviderError("Gemini visual analysis timed out or was cancelled.", "TIMEOUT");
+    }
+    throw new LearningProviderError("Gemini visual analysis could not be completed.", "PROVIDER_FAILED");
+  } finally {
+    clearTimeout(timeout);
+    input.signal?.removeEventListener("abort", abort);
+  }
+}
