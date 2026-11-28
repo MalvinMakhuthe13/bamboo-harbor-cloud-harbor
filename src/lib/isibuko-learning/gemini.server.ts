@@ -30,12 +30,15 @@ export type LearningVisualExtraction = {
 };
 
 export class LearningProviderError extends Error {
+  readonly code: "NOT_CONFIGURED" | "INVALID_MEDIA" | "PROVIDER_FAILED" | "INVALID_OUTPUT" | "TIMEOUT";
+
   constructor(
     message: string,
-    readonly code: "NOT_CONFIGURED" | "INVALID_MEDIA" | "PROVIDER_FAILED" | "INVALID_OUTPUT" | "TIMEOUT",
+    code: "NOT_CONFIGURED" | "INVALID_MEDIA" | "PROVIDER_FAILED" | "INVALID_OUTPUT" | "TIMEOUT",
   ) {
     super(message);
     this.name = "LearningProviderError";
+    this.code = code;
   }
 }
 
