@@ -86,7 +86,7 @@ export function assessLearningPermission(
   const expiry = permission.expiresAt ? Date.parse(permission.expiresAt) : null;
   const revoked = permission.revokedAt ? Date.parse(permission.revokedAt) : null;
   const validExpiry = expiry === null || (Number.isFinite(expiry) && expiry > now.getTime());
-  const isRevoked = revoked !== null && Number.isFinite(revoked) && revoked <= now.getTime();
+  const isRevoked = revoked !== null && (!Number.isFinite(revoked) || revoked <= now.getTime());
 
   if (!permission.rightsBasis) reasons.push("Ownership or a commercial licence has not been recorded.");
   if (!permission.rightsHolder.trim()) reasons.push("The rights holder is missing.");
