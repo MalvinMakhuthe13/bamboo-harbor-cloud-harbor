@@ -83,3 +83,15 @@ test("requires explicit permissions before a link submission is accepted", () =>
   });
   assert.equal(result.ok, true);
 });
+
+
+test("allows analysis and derived knowledge retention without storing original media", () => {
+  const result = assessLearningPermission(
+    { ...permission, allowsStorage: false, agreementScope: "product-use", allowsTraining: false, commercialTraining: false },
+    { contentContainsPeople: false, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  assert.equal(result.canAnalyse, true);
+  assert.equal(result.canRetainKnowledge, true);
+  assert.equal(result.canStore, false);
+  assert.equal(result.canTrain, false);
+});
