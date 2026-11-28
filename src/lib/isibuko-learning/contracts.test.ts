@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  assessLearningPermission,
+  validateInstagramUrl,
+  validateLearningSubmission,
+  type LearningPermission,
+} from "./contracts.ts";
+
+const permission: LearningPermission = {
+  rightsBasis: "commercially-licensed",
+  rightsHolder: "Creator Studio",
+  agreementReference: "LIC-2026-001",
+  agreementScope: "ai-training",
+  commercialTraining: true,
+  consentId: "CONSENT-001",
+  allowsStorage: true,
+  allowsAiAnalysis: true,
+  allowsTraining: true,
+  allowsPersonImagery: true,
+};
+
+test("accepts HTTPS Instagram post and removes fragment", () => {
+  const result = validateInstagramUrl("https://www.instagram.com/reel/ABC123/#comments");
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.url, "https://www.instagram.com/reel/ABC123/");
+});
+
+test("rejects non-Instagram URLs and credential-bearing URLs", () => {
+  assert.equal(validateInstagramUrl("https://example.com/post").ok, false);
+  assert.equal(validateInstagramUrl("https://user:pass@instagram.com/p/abc").ok, false);
+  assert.equal(validateInstagramUrl("http://instagram.com/p/abc").ok, false);
+});
+
+test("permits knowledge analysis without silently granting training", () => {
+  const result = assessLearningPermission(
+    { ...permission, agreementScope: "product-use", allowsTraining: false, commercialTraining: false },
+    { contentContainsPeople: false, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  assert.equal(result.canStore, true);
+  assert.equal(result.canAnalyse, true);
+  assert.equal(result.canTrain, false);
+});
+
+test("blocks training when a person is shown without explicit person-imagery permission", () => {
+  const result = assessLearningPermission(
+    { ...permission, allowsPersonImagery: false },
+    { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  assert.equal(result.canAnalyse, true);
+  assert.equal(result.canTrain, false);
+});
+
+test("blocks revoked and expired permissions", () => {
+  const revoked = assessLearningPermission(
+    { ...permission, revokedAt: "2026-11-27T00:00:00Z" },
+    { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  const expired = assessLearningPermission(
+    { ...permission, expiresAt: "2026-11-27T00:00:00Z" },
+    { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  assert.equal(revoked.canStore, false);
+  assert.equal(expired.canAnalyse, false);
+});
+
+test("requires explicit permissions before a link submission is accepted", () => {
+  const result = validateLearningSubmission({
+    channel: "instagram_link",
+    contentUrl: "https://www.instagram.com/p/ABC123/",
+    mediaKind: "image",
+    domain: "hairstyle",
+    permission,
+  });
+  assert.equal(result.ok, true);
+});
