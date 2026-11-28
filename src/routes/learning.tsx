@@ -162,12 +162,11 @@ function LearningPage() {
               <option value="instagram">Instagram</option><option value="youtube">YouTube</option>
               <option value="facebook">Facebook</option><option value="tiktok">TikTok</option>
               <option value="pinterest">Pinterest</option><option value="website">Website / tutorial</option>
-              <option value="other">Other (upload only)</option>
             </select>
           </label>
           <label className="block text-sm">
-            {sourcePlatform === "youtube" ? "YouTube video or Shorts URL" : sourcePlatform === "facebook" ? "Facebook video or post URL" : sourcePlatform === "tiktok" ? "TikTok video URL" : sourcePlatform === "pinterest" ? "Pinterest Pin URL" : sourcePlatform === "website" ? "Tutorial or article URL" : sourcePlatform === "other" ? "Reference URL (optional context only)" : "Instagram post, Reel or account URL"}
-            <input required={sourcePlatform !== "other"} type="url" value={url} onChange={(event) => setUrl(event.target.value)}
+            {sourcePlatform === "youtube" ? "YouTube video or Shorts URL" : sourcePlatform === "facebook" ? "Facebook video or post URL" : sourcePlatform === "tiktok" ? "TikTok video URL" : sourcePlatform === "pinterest" ? "Pinterest Pin URL" : sourcePlatform === "website" ? "Tutorial or article URL" : "Instagram post, Reel or account URL"}
+            <input required type="url" value={url} onChange={(event) => setUrl(event.target.value)}
               placeholder={sourcePlatform === "youtube" ? "https://www.youtube.com/watch?v=..." : sourcePlatform === "facebook" ? "https://www.facebook.com/..." : sourcePlatform === "tiktok" ? "https://www.tiktok.com/@.../video/..." : sourcePlatform === "pinterest" ? "https://www.pinterest.com/pin/..." : sourcePlatform === "website" ? "https://example.com/tutorial" : "https://www.instagram.com/reel/..."} className="mt-2 min-h-11 w-full rounded-xl border border-line/40 bg-transparent px-3" />
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
