@@ -1,11 +1,11 @@
-# ISIBUKO Instagram Learning System
+# ISIBUKO Multi-Source Learning System
 
 Status: foundation implementation on feat/isibuko-instagram-learning-foundation.
 Scope: ISIBUKO only. FUMOCA is explicitly out of scope.
 
 ## Product goal
 
-Turn authorised Instagram content, creator submissions and user-uploaded media into a curated, attributable visual knowledge base for ISIBUKO. Knowledge supports hairstyle and hair-texture understanding, wigs, braiding techniques, garment/fabric attributes, fashion, accessories and styling. The system also provides a separate, stricter path for assembling training datasets.
+Turn authorised content from Instagram, YouTube, Facebook, TikTok, Pinterest, websites, creator submissions and user-uploaded media into a curated, attributable visual knowledge base for ISIBUKO. Knowledge supports hairstyle and hair-texture understanding, wigs, braiding techniques, garment/fabric attributes, fashion, accessories and styling. The system also provides a separate, stricter path for assembling training datasets.
 
 This is not automatic foundation-model retraining. New content first becomes a permission-checked observation, then reviewed knowledge. Fine-tuning is a separate dataset-export process with explicit commercial training rights.
 
@@ -23,11 +23,12 @@ Do not replace the existing mirror, MediaPipe workers, compositor, product catal
 
 ## Learning modes
 
-1. Manual import: paste an Instagram post/Reel URL, or upload creator-authorised images/videos.
-2. Connected account sync: connect an eligible professional account using Meta's supported OAuth/API permissions. Store credentials in a secret manager; database stores only a credential reference and granted scopes.
-3. Discovery: discover content only through supported APIs, licensed partner feeds, or creator-submitted references. Do not scrape login sessions, private accounts, or evade rate limits.
+1. Manual source reference: record a URL from Instagram, YouTube, Facebook, TikTok, Pinterest or a public tutorial website. A URL is provenance only; it is not fetched or scraped.
+2. Creator-authorised media: upload media supplied by its rights holder or a person with documented permission for the intended analysis.
+3. Connected account sync: add platform-specific adapters only where the official API grants the required scopes and the account/content owner authorises access. Credentials belong in a secret manager; the database stores only a credential reference and granted scopes.
+4. Licensed discovery: use approved partner feeds, creator submissions or platform APIs with explicit rights. Do not scrape login sessions, private accounts, or evade rate limits.
 
-A URL submission is metadata only until a permitted access method is available. Do not download media merely because a link is public. Public visibility is not a training licence. A creator-authorised image or short video can be uploaded separately for analysis; the first pass does not scrape Instagram or retain the original media.
+A URL submission from any supported platform is metadata only until a permitted access method is available. Do not download media merely because a link is public. Public visibility is not a training licence. A creator-authorised image or short video can be uploaded separately for analysis; the current first pass does not scrape or automatically download content from any platform and does not retain the original media.
 
 ## Processing lifecycle
 
@@ -53,9 +54,9 @@ Each submission has source provenance, a permission record, assets, processing j
 - Retrieval: begin with PostgreSQL metadata and text search. Add pgvector only after confirming extension availability in both Neon and PGLite or implementing a production-only vector path with a tested preview fallback.
 - Training: export only independently reviewed, rights-cleared examples into versioned datasets.
 
-## Instagram and Meta constraints
+## Platform access constraints
 
-Instagram is not an unrestricted third-party content API. Connected account sync is limited to eligible account types and permissions granted by Meta. Implement an adapter around currently supported endpoints and review app-review requirements. For content from other creators, prefer direct creator submissions/licences or a permitted research/partner route. Never use cookies, password capture, private endpoints or bulk scraping.
+Each platform has separate API terms, eligibility rules, scopes, rate limits and commercial-use restrictions. This release stores source platform and URL provenance but does not connect to Instagram, YouTube, Facebook, TikTok or Pinterest APIs. Build each account-sync adapter only against the platform's currently supported official APIs, after validating the exact permission scope and commercial use. For other creators' content, prefer direct creator submissions/licences or a permitted partner route. Never use cookies, password capture, private endpoints or bulk scraping.
 
 ## Privacy and POPIA
 
@@ -100,3 +101,15 @@ Never expose these values through VITE_ variables or browser code. The first Lea
 - The structured extraction is saved with provider/model/prompt provenance and remains in needs_review.
 - The user can approve it into their own private knowledge library or reject it.
 - The private knowledge search endpoint is user-scoped. This is not yet shared platform-wide learning and is not model fine-tuning.
+
+
+## Multi-platform source adapter status
+
+The Learning Studio now accepts source references for Instagram, YouTube, Facebook, TikTok, Pinterest and public tutorial websites. The server validates that the URL host matches the selected platform and records `source_platform` for provenance. This is not platform integration: it does not fetch captions, transcripts, frames, downloads or creator profiles from those URLs. The user must upload separately authorised media for visual extraction.
+
+Next integration gates:
+- YouTube Data API / authorised creator workflows for metadata and captions where permitted.
+- Meta-supported Instagram and Facebook APIs for eligible connected accounts and granted scopes.
+- TikTok's supported developer APIs and creator-authorised export workflows.
+- Pinterest APIs only where the account, content and use case are eligible.
+- A generic website adapter that fetches only explicitly permitted pages, respects robots/terms, blocks private-network targets and never treats a page's visibility as a licence.
