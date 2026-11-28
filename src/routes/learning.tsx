@@ -4,11 +4,21 @@ import { Nav } from "@/components/site/Nav";
 import {
   analyseLearningMedia,
   createLearningSubmission,
+  listLearningExtractions,
   listLearningSubmissions,
+  reviewLearningExtraction,
+  searchLearningKnowledge,
 } from "@/lib/isibuko-learning/server";
 
 export const Route = createFileRoute("/learning")({
-  loader: () => listLearningSubmissions(),
+  loader: async () => {
+    const [submissions, extractions, knowledge] = await Promise.all([
+      listLearningSubmissions(),
+      listLearningExtractions(),
+      searchLearningKnowledge({ data: { query: "" } }),
+    ]);
+    return { submissions, extractions, knowledge };
+  },
   component: LearningPage,
 });
 
@@ -27,7 +37,7 @@ const domains = [
 ] as const;
 
 function LearningPage() {
-  const submissions = Route.useLoaderData();
+  const { submissions, extractions, knowledge } = Route.useLoaderData();
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -48,7 +58,24 @@ function LearningPage() {
   const [allowsKnowledgeRetention, setAllowsKnowledgeRetention] = useState(false);
   const [containsPeople, setContainsPeople] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+
+  async function reviewExtraction(extractionId: string, action: "approve" | "reject") {
+    setReviewingId(extractionId);
+    setMessage("");
+    try {
+      await reviewLearningExtraction({ data: { extractionId, action, notes: null } });
+      setMessage(action === "approve"
+        ? "Knowledge approved and added to your private ISIBUKO learning library. It has not been admitted to model training."
+        : "Extraction rejected. It will not be added to your learning library or training data.");
+      await router.invalidate();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The review action could not be saved.");
+    } finally {
+      setReviewingId(null);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -233,6 +260,78 @@ function LearningPage() {
             )}
           </section>
         )}
+        <section className="mt-10">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl">Review extracted knowledge</h2>
+              <p className="mt-1 text-sm text-ink-muted">Check what Gemini detected before it enters your private knowledge library.</p>
+            </div>
+            <span className="text-xs text-ink-muted">{extractions.length} awaiting review</span>
+          </div>
+          <div className="mt-4 space-y-4">
+            {extractions.length === 0 && <p className="rounded-xl border border-line/30 p-4 text-sm text-ink-muted">No extractions are waiting for review.</p>}
+            {extractions.map((item) => (
+              <article key={item.id} className="rounded-2xl border border-line/30 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs uppercase tracking-wide text-clay">{item.output.detectedDomain}</span>
+                  <span className="text-xs text-ink-muted">Confidence {Math.round(Number(item.confidence ?? 0) * 100)}% · rights {item.rights_status}</span>
+                </div>
+                <h3 className="mt-2 font-display text-xl">{item.output.summary}</h3>
+                {item.content_url && <a href={item.content_url} target="_blank" rel="noreferrer" className="mt-2 block break-all text-xs underline">{item.content_url}</a>}
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {Object.entries(item.output.attributes).map(([key, value]) => (
+                    <div key={key} className="rounded-lg bg-black/5 p-3">
+                      <p className="text-xs uppercase tracking-wide text-ink-muted">{key}</p>
+                      <p className="mt-1 text-sm">{Array.isArray(value) ? value.join(", ") || "Not detected" : value || "Not detected"}</p>
+                    </div>
+                  ))}
+                </div>
+                {item.output.visibleSteps.length > 0 && (
+                  <div className="mt-4">
+                    <h4 className="text-sm font-medium">Visible tutorial steps</h4>
+                    <ol className="mt-1 list-decimal pl-5 text-sm">{item.output.visibleSteps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+                  </div>
+                )}
+                {item.output.uncertaintyNotes.length > 0 && (
+                  <div className="mt-4">
+                    <h4 className="text-sm font-medium">Uncertainties to check</h4>
+                    <ul className="mt-1 list-disc pl-5 text-sm">{item.output.uncertaintyNotes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+                  </div>
+                )}
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button type="button" disabled={reviewingId === item.id || reviewingId !== null}
+                    onClick={() => void reviewExtraction(item.id, "approve")}
+                    className="min-h-10 rounded-full bg-ink px-4 text-sm text-paper disabled:opacity-50">
+                    {reviewingId === item.id ? "Saving…" : "Approve to my knowledge"}
+                  </button>
+                  <button type="button" disabled={reviewingId === item.id || reviewingId !== null}
+                    onClick={() => void reviewExtraction(item.id, "reject")}
+                    className="min-h-10 rounded-full border border-line/50 px-4 text-sm disabled:opacity-50">
+                    Reject
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-10">
+          <h2 className="font-display text-2xl">Your private knowledge library</h2>
+          <p className="mt-1 text-sm text-ink-muted">Approved observations are searchable by ISIBUKO services for this account. Shared platform-wide learning and model training remain separate stages.</p>
+          <div className="mt-4 space-y-3">
+            {knowledge.length === 0 && <p className="rounded-xl border border-line/30 p-4 text-sm text-ink-muted">Your knowledge library is empty. Review an extraction to add the first entry.</p>}
+            {knowledge.map((item) => (
+              <article key={item.id} className="rounded-xl border border-line/30 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs uppercase tracking-wide text-clay">{item.domain}</span>
+                  <span className="text-xs text-ink-muted">Version {item.version}</span>
+                </div>
+                <h3 className="mt-2 font-medium">{item.title}</h3>
+                {item.description && <p className="mt-1 text-sm text-ink-muted">{item.description}</p>}
+              </article>
+            ))}
+          </div>
+        </section>
         <section className="mt-10">
           <h2 className="font-display text-2xl">Your submitted references</h2>
           <div className="mt-4 space-y-3">
