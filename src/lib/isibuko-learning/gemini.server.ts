@@ -163,8 +163,8 @@ export async function extractLearningFromMedia(input: {
   if (!["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"].includes(input.mimeType)) {
     throw new LearningProviderError("Only JPEG, PNG, WebP, MP4 and WebM media are currently supported.", "INVALID_MEDIA");
   }
-  if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength < 1 || input.bytes.byteLength > 10 * 1024 * 1024) {
-    throw new LearningProviderError("The media must be between 1 byte and 10 MB.", "INVALID_MEDIA");
+  if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength < 1 || input.bytes.byteLength > 3 * 1024 * 1024) {
+    throw new LearningProviderError("The media must be between 1 byte and 3 MB.", "INVALID_MEDIA");
   }
   if (!hasValidMediaSignature(input.bytes, input.mimeType)) {
     throw new LearningProviderError("The uploaded file does not match its declared media type.", "INVALID_MEDIA");
