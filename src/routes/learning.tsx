@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { Nav } from "@/components/site/Nav";
 import {
+  analyseLearningImage,
   createLearningSubmission,
   listLearningSubmissions,
 } from "@/lib/isibuko-learning/server";
@@ -29,6 +30,8 @@ function LearningPage() {
   const submissions = Route.useLoaderData();
   const router = useRouter();
   const [url, setUrl] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof analyseLearningImage>> | null>(null);
   const [mediaKind, setMediaKind] = useState<"image" | "carousel" | "video" | "reel" | "unknown">("reel");
   const [domain, setDomain] = useState<(typeof domains)[number][0]>("hairstyle");
   const [creatorHandle, setCreatorHandle] = useState("");
@@ -50,8 +53,12 @@ function LearningPage() {
     event.preventDefault();
     setBusy(true);
     setMessage("");
+    setAnalysis(null);
     try {
-      await createLearningSubmission({
+      if (imageFile && (!["image/jpeg", "image/png", "image/webp"].includes(imageFile.type) || imageFile.size > 10 * 1024 * 1024)) {
+        throw new Error("Choose a JPEG, PNG or WebP image no larger than 10 MB.");
+      }
+      const created = await createLearningSubmission({
         data: {
           channel: "instagram_link",
           contentUrl: url,
@@ -74,8 +81,28 @@ function LearningPage() {
           },
         },
       });
-      setMessage("Link recorded. It is awaiting rights review; Instagram media has not been downloaded.");
       setUrl("");
+      if (imageFile) {
+        const bytes = new Uint8Array(await imageFile.arrayBuffer());
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+        }
+        const result = await analyseLearningImage({
+          data: {
+            submissionId: created.id,
+            mimeType: imageFile.type as "image/jpeg" | "image/png" | "image/webp",
+            imageBase64: btoa(binary),
+            domainHint: domain,
+            caption: null,
+          },
+        });
+        setAnalysis(result);
+        setMessage("Visual analysis completed. The extracted knowledge is awaiting human review and is not admitted to model training.");
+        setImageFile(null);
+      } else {
+        setMessage("Link recorded. It is awaiting review; Instagram media has not been downloaded.");
+      }
       await router.invalidate();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The submission could not be recorded.");
@@ -120,6 +147,14 @@ function LearningPage() {
           <label className="block text-sm">Creator handle (optional)
             <input value={creatorHandle} onChange={(event) => setCreatorHandle(event.target.value)}
               placeholder="@creator" className="mt-2 min-h-11 w-full rounded-xl border border-line/40 bg-transparent px-3" />
+          </label>
+          <label className="block text-sm">Optional authorised reference image
+            <input type="file" accept="image/jpeg,image/png,image/webp"
+              onChange={(event) => setImageFile(event.target.files?.[0] ?? null)}
+              className="mt-2 block w-full text-sm" />
+            <span className="mt-1 block text-xs text-ink-muted">
+              If you have permission to submit the image, ISIBUKO can send it to your configured Gemini API for visual analysis. The original is not saved in ISIBUKO by this first-pass analysis flow; the extracted result is saved for review. Maximum 10 MB.
+            </span>
           </label>
 
           <div className="border-t border-line/30 pt-5">
@@ -172,6 +207,29 @@ function LearningPage() {
           {message && <p role="status" className="text-sm text-ink-muted">{message}</p>}
         </form>
 
+        {analysis && (
+          <section className="mt-8 rounded-2xl border border-line/30 p-5">
+            <h2 className="font-display text-2xl">Gemini visual extraction</h2>
+            <p className="mt-2 text-sm">{analysis.extraction.summary}</p>
+            <p className="mt-2 text-xs text-ink-muted">
+              {analysis.extraction.detectedDomain} · confidence {(analysis.extraction.confidence * 100).toFixed(0)}% · awaiting human review · training not admitted
+            </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {Object.entries(analysis.extraction.attributes).map(([key, value]) => (
+                <div key={key} className="rounded-lg bg-black/5 p-3">
+                  <p className="text-xs uppercase tracking-wide text-ink-muted">{key}</p>
+                  <p className="mt-1 text-sm">{Array.isArray(value) ? value.join(", ") || "Not detected" : value || "Not detected"}</p>
+                </div>
+              ))}
+            </div>
+            {analysis.extraction.uncertaintyNotes.length > 0 && (
+              <div className="mt-4">
+                <h3 className="text-sm font-medium">Needs human checking</h3>
+                <ul className="mt-1 list-disc pl-5 text-sm">{analysis.extraction.uncertaintyNotes.map((note, index) => <li key={index}>{note}</li>)}</ul>
+              </div>
+            )}
+          </section>
+        )}
         <section className="mt-10">
           <h2 className="font-display text-2xl">Your submitted references</h2>
           <div className="mt-4 space-y-3">
