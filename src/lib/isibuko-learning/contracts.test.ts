@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   assessLearningPermission,
   validateInstagramUrl,
+  validateLearningSourceUrl,
   validateLearningSubmission,
   type LearningPermission,
 } from "./contracts.ts";
@@ -114,4 +115,32 @@ test("requires a declared agreement scope before learning", () => {
   );
   assert.equal(result.canAnalyse, false);
   assert.equal(result.canRetainKnowledge, false);
+});
+
+test("accepts authorised source URLs across supported learning platforms", () => {
+  assert.equal(validateLearningSourceUrl("https://youtu.be/abc123", "youtube").ok, true);
+  assert.equal(validateLearningSourceUrl("https://www.youtube.com/watch?v=abc123", "youtube").ok, true);
+  assert.equal(validateLearningSourceUrl("https://www.facebook.com/watch/?v=123", "facebook").ok, true);
+  assert.equal(validateLearningSourceUrl("https://www.tiktok.com/@creator/video/123", "tiktok").ok, true);
+  assert.equal(validateLearningSourceUrl("https://www.pinterest.com/pin/123", "pinterest").ok, true);
+  assert.equal(validateLearningSourceUrl("https://example.com/tutorial", "website").ok, true);
+});
+
+test("rejects a URL whose host does not match the selected learning source", () => {
+  assert.equal(validateLearningSourceUrl("https://youtube.com/watch?v=1", "facebook").ok, false);
+  assert.equal(validateLearningSourceUrl("http://youtube.com/watch?v=1", "youtube").ok, false);
+  assert.equal(validateLearningSourceUrl("https://user:pass@youtube.com/watch?v=1", "youtube").ok, false);
+});
+
+test("validates a YouTube source submission with independent rights permissions", () => {
+  const result = validateLearningSubmission({
+    channel: "source_link",
+    sourcePlatform: "youtube",
+    contentUrl: "https://www.youtube.com/watch?v=abc123",
+    mediaKind: "video",
+    domain: "braiding",
+    contentContainsPeople: true,
+    permission: { ...permission, agreementScope: "product-use", allowsTraining: false, commercialTraining: false },
+  });
+  assert.equal(result.ok, true);
 });
