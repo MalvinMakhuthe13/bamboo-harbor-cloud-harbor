@@ -30,6 +30,7 @@ create table if not exists isibuko_learning_submissions (
   application_scope text not null default 'isibuko' check (application_scope = 'isibuko'),
   domain text not null default 'unclassified'
     check (domain in ('hair','hairstyle','braiding','wig','garment','fashion','fabric','accessory','beauty','styling','unclassified')),
+  content_contains_people boolean not null default true,
   status text not null default 'received'
     check (status in ('received','rights_review','queued','processing','needs_review','approved','rejected','failed','deleted')),
   rights_status text not null default 'pending'
@@ -63,6 +64,7 @@ create table if not exists isibuko_learning_permissions (
   consent_id text not null default '',
   allows_storage boolean not null default false,
   allows_ai_analysis boolean not null default false,
+  allows_knowledge_retention boolean not null default false,
   allows_training boolean not null default false,
   allows_person_imagery boolean,
   expires_at timestamptz,
