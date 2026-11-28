@@ -58,8 +58,23 @@ test("non-.sql entries are dropped (readdir also yields the auth/ directory)", (
 
 test("the auth schema ships outside the globbed directory", () => {
   const migrationsDir = join(projectRoot(), "migrations");
-  assert.deepEqual(pendingMigrations(readdirSync(migrationsDir), []), []);
-  assert.ok(readdirSync(join(migrationsDir, "auth")).includes("0001_auth.sql"));
+  const rootEntries = readdirSync(migrationsDir);
+  const rootSql = rootEntries.filter(isMigrationFile);
+  const authSql = readdirSync(join(migrationsDir, "auth")).filter(isMigrationFile);
+
+  // Application migrations are valid in the globbed root. Auth-only migrations
+  // must remain nested until the app explicitly enables sign-in.
+  assert.ok(rootSql.length > 0);
+  assert.deepEqual(
+    pendingMigrations(rootEntries, []),
+    rootSql
+      .map((name) => ({ name, path: name }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  );
+  assert.ok(authSql.includes(AUTH_MIGRATION));
+  for (const authFile of authSql) {
+    assert.equal(rootEntries.includes(authFile), false, authFile + " must stay outside the globbed directory");
+  }
 });
 
 test("this workspace's auth schema copy is byte-identical to its source", () => {

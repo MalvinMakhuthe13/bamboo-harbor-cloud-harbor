@@ -37,6 +37,9 @@ export function Nav({ tone = "paper" }: { tone?: "paper" | "ink" }) {
         <Link to="/lab" className="inline-flex min-h-11 items-center rounded-full px-3">
           Lab
         </Link>
+        <Link to="/learning" className="inline-flex min-h-11 items-center rounded-full px-3">
+          Learning
+        </Link>
       </nav>
     </header>
   );
