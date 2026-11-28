@@ -40,6 +40,8 @@ function LearningPage() {
   const { submissions, extractions, knowledge } = Route.useLoaderData();
   const router = useRouter();
   const [url, setUrl] = useState("");
+  const [knowledgeQuery, setKnowledgeQuery] = useState("");
+  const [knowledgeResults, setKnowledgeResults] = useState(knowledge);
   const [sourcePlatform, setSourcePlatform] = useState<"instagram" | "youtube" | "facebook" | "tiktok" | "pinterest" | "website" | "other">("instagram");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof analyseLearningMedia>> | null>(null);
@@ -334,10 +336,20 @@ function LearningPage() {
 
         <section className="mt-10">
           <h2 className="font-display text-2xl">Your private knowledge library</h2>
+          <form className="mt-4 flex gap-2" onSubmit={async (event) => {
+            event.preventDefault();
+            const results = await searchLearningKnowledge({ data: { query: knowledgeQuery } });
+            setKnowledgeResults(results);
+          }}>
+            <input value={knowledgeQuery} onChange={(event) => setKnowledgeQuery(event.target.value)}
+              placeholder="Search braids, textures, wig techniques…" aria-label="Search private knowledge"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-line/40 bg-transparent px-3 text-sm" />
+            <button type="submit" className="min-h-11 rounded-full bg-ink px-4 text-sm text-paper">Search</button>
+          </form>
           <p className="mt-1 text-sm text-ink-muted">Approved observations are searchable by ISIBUKO services for this account. Shared platform-wide learning and model training remain separate stages.</p>
           <div className="mt-4 space-y-3">
-            {knowledge.length === 0 && <p className="rounded-xl border border-line/30 p-4 text-sm text-ink-muted">Your knowledge library is empty. Review an extraction to add the first entry.</p>}
-            {knowledge.map((item) => (
+            {knowledgeResults.length === 0 && <p className="rounded-xl border border-line/30 p-4 text-sm text-ink-muted">{knowledgeQuery ? "No matching knowledge found." : "Your knowledge library is empty. Review an extraction to add the first entry."}</p>}
+            {knowledgeResults.map((item) => (
               <article key={item.id} className="rounded-xl border border-line/30 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs uppercase tracking-wide text-clay">{item.domain}</span>
