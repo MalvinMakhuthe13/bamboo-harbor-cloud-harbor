@@ -146,6 +146,9 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
     );
     const record = records[0];
     if (!record) throw new Error("Learning submission was not found for this account.");
+    if (record.status !== "rights_review") {
+      throw new Error("This submission has already been processed or is not ready for analysis.");
+    }
     if (!record.rights_basis || !record.rights_holder.trim() || !record.agreement_reference.trim() || !record.consent_id.trim()) {
       throw new Error("The rights-holder and permission record is incomplete.");
     }
@@ -169,21 +172,29 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
       throw new Error("The media must be valid and no larger than 3 MB.");
     }
 
-    const result = await extractLearningFromMedia({
-      bytes: new Uint8Array(bytes),
-      mimeType: data.mimeType,
-      domainHint: data.domainHint,
-      caption: data.caption,
-    });
+    const claimed = await sql.query<{ id: string }>(
+      "update isibuko_learning_submissions set status = 'processing', updated_at = now() " +
+        "where id = $1 and user_id = $2 and status = 'rights_review' returning id",
+      [data.submissionId, context.userId],
+    );
+    if (!claimed[0]) throw new Error("This submission is already being processed.");
 
-    const inserted = await sql.query<{ id: string; created_at: string }>(
+    try {
+      const result = await extractLearningFromMedia({
+        bytes: new Uint8Array(bytes),
+        mimeType: data.mimeType,
+        domainHint: data.domainHint,
+        caption: data.caption,
+      });
+
+      const inserted = await sql.query<{ id: string; created_at: string }>(
       "with extraction as (" +
         " insert into isibuko_learning_extractions " +
         " (user_id, submission_id, provider_id, model_id, prompt_version, output, confidence, validation_status) " +
         " select $1, s.id, $3, $4, $5, $6::jsonb, $7, 'needs_review' " +
         " from isibuko_learning_submissions s " +
         " join isibuko_learning_permissions p on p.submission_id = s.id and p.user_id = s.user_id " +
-        " where s.id = $2 and s.user_id = $1 and s.status not in ('deleted','rejected') " +
+        " where s.id = $2 and s.user_id = $1 and s.status = 'processing' " +
         " and p.allows_ai_analysis = true and p.allows_knowledge_retention = true " +
         " and (s.content_contains_people = false or p.allows_person_imagery = true) " +
         " and p.rights_basis is not null and length(trim(p.rights_holder)) > 0 " +
@@ -207,16 +218,29 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
     if (!inserted[0]) {
       throw new Error("The submission permissions changed during analysis. No extraction was saved.");
     }
-    return {
-      extractionId: inserted[0].id,
-      createdAt: inserted[0].created_at,
-      providerId: result.providerId,
-      modelId: result.modelId,
-      promptVersion: result.promptVersion,
-      extraction: result.extraction,
-      trainingStatus: "not_admitted" as const,
-      reviewStatus: "needs_review" as const,
-    };
+      return {
+        extractionId: inserted[0].id,
+        createdAt: inserted[0].created_at,
+        providerId: result.providerId,
+        modelId: result.modelId,
+        promptVersion: result.promptVersion,
+        extraction: result.extraction,
+        trainingStatus: "not_admitted" as const,
+        reviewStatus: "needs_review" as const,
+      };
+    } catch (error) {
+      try {
+        await sql.query(
+          "update isibuko_learning_submissions set status = 'rights_review', updated_at = now() " +
+            "where id = $1 and user_id = $2 and status = 'processing'",
+          [data.submissionId, context.userId],
+        );
+      } catch {
+        // Preserve the provider/database error; a stuck processing row can be
+        // recovered by an administrative retry workflow.
+      }
+      throw error;
+    }
   });
 
 
