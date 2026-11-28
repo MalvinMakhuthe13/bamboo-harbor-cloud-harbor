@@ -40,6 +40,7 @@ function LearningPage() {
   const { submissions, extractions, knowledge } = Route.useLoaderData();
   const router = useRouter();
   const [url, setUrl] = useState("");
+  const [sourcePlatform, setSourcePlatform] = useState<"instagram" | "youtube" | "facebook" | "tiktok" | "pinterest" | "website" | "other">("instagram");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof analyseLearningMedia>> | null>(null);
   const [mediaKind, setMediaKind] = useState<"image" | "carousel" | "video" | "reel" | "unknown">("reel");
@@ -89,7 +90,8 @@ function LearningPage() {
       }
       const created = await createLearningSubmission({
         data: {
-          channel: "instagram_link",
+          channel: "source_link",
+          sourcePlatform,
           contentUrl: url,
           mediaKind,
           domain,
@@ -132,7 +134,7 @@ function LearningPage() {
         setMessage("Visual analysis completed. The extracted knowledge is awaiting human review and is not admitted to model training.");
         setImageFile(null);
       } else {
-        setMessage("Link recorded. It is awaiting review; Instagram media has not been downloaded.");
+        setMessage("Source link recorded. It is awaiting review; content has not been downloaded automatically.");
       }
       await router.invalidate();
     } catch (error) {
@@ -149,16 +151,24 @@ function LearningPage() {
         <p className="text-sm uppercase tracking-widest text-clay">ISIBUKO intelligence</p>
         <h1 className="font-display mt-2 text-4xl">Learning Studio</h1>
         <p className="mt-3 max-w-2xl text-ink-muted">
-          Collect authorised hairstyle, hair, wig, braiding, fashion and garment references.
-          A link is recorded as a source reference only. It is not scraped or downloaded automatically.
+          Learn from creator-authorised tutorials and references across Instagram, YouTube, Facebook, TikTok, Pinterest and websites. Links are provenance only: content is not scraped or downloaded automatically. Upload media you have permission to use for visual analysis.
         </p>
 
         <form onSubmit={submit} className="mt-8 space-y-5 rounded-2xl border border-line/30 p-5">
-          <h2 className="font-display text-2xl">Add an Instagram reference</h2>
+          <h2 className="font-display text-2xl">Add a learning source</h2>
+          <label className="block text-sm">Source platform
+            <select value={sourcePlatform} onChange={(event) => setSourcePlatform(event.target.value as typeof sourcePlatform)}
+              className="mt-2 min-h-11 w-full rounded-xl border border-line/40 bg-transparent px-3">
+              <option value="instagram">Instagram</option><option value="youtube">YouTube</option>
+              <option value="facebook">Facebook</option><option value="tiktok">TikTok</option>
+              <option value="pinterest">Pinterest</option><option value="website">Website / tutorial</option>
+              <option value="other">Other (upload only)</option>
+            </select>
+          </label>
           <label className="block text-sm">
-            Instagram post, Reel or account URL
-            <input required type="url" value={url} onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://www.instagram.com/reel/..." className="mt-2 min-h-11 w-full rounded-xl border border-line/40 bg-transparent px-3" />
+            {sourcePlatform === "youtube" ? "YouTube video or Shorts URL" : sourcePlatform === "facebook" ? "Facebook video or post URL" : sourcePlatform === "tiktok" ? "TikTok video URL" : sourcePlatform === "pinterest" ? "Pinterest Pin URL" : sourcePlatform === "website" ? "Tutorial or article URL" : sourcePlatform === "other" ? "Reference URL (optional context only)" : "Instagram post, Reel or account URL"}
+            <input required={sourcePlatform !== "other"} type="url" value={url} onChange={(event) => setUrl(event.target.value)}
+              placeholder={sourcePlatform === "youtube" ? "https://www.youtube.com/watch?v=..." : sourcePlatform === "facebook" ? "https://www.facebook.com/..." : sourcePlatform === "tiktok" ? "https://www.tiktok.com/@.../video/..." : sourcePlatform === "pinterest" ? "https://www.pinterest.com/pin/..." : sourcePlatform === "website" ? "https://example.com/tutorial" : "https://www.instagram.com/reel/..."} className="mt-2 min-h-11 w-full rounded-xl border border-line/40 bg-transparent px-3" />
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm">Content type
