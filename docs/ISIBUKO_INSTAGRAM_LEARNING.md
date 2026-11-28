@@ -79,3 +79,24 @@ Instagram is not an unrestricted third-party content API. Connected account sync
 8. Versioned training lab export with independent review and rights checks.
 
 No step should change the mirror camera loop or existing try-on output until a separate integration test proves it is safe.
+
+
+## Runtime configuration
+
+Set one server-side API key:
+- GEMINI_API_KEY (preferred), or
+- GOOGLE_API_KEY
+
+Optional model override:
+- ISIBUKO_LEARNING_GEMINI_MODEL=gemini-3.8-flash
+
+Never expose these values through VITE_ variables or browser code. The first Learning Studio upload flow is limited to 3 MB per file because the original media is sent through a serverless server-function request. Larger creator videos should move to private object storage with signed uploads before the cap is raised.
+
+## Current first-pass behaviour
+
+- The user submits an Instagram reference URL and a rights/consent declaration.
+- The user may separately upload a creator-authorised image or short MP4/WebM clip.
+- The file is sent to Gemini for transient visual analysis; the original file is not stored by this route.
+- The structured extraction is saved with provider/model/prompt provenance and remains in needs_review.
+- The user can approve it into their own private knowledge library or reject it.
+- The private knowledge search endpoint is user-scoped. This is not yet shared platform-wide learning and is not model fine-tuning.
