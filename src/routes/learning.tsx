@@ -83,8 +83,8 @@ function LearningPage() {
     setMessage("");
     setAnalysis(null);
     try {
-      if (imageFile && (!["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"].includes(imageFile.type) || imageFile.size > 10 * 1024 * 1024)) {
-        throw new Error("Choose a JPEG, PNG, WebP, MP4 or WebM file no larger than 10 MB.");
+      if (imageFile && (!["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"].includes(imageFile.type) || imageFile.size > 3 * 1024 * 1024)) {
+        throw new Error("Choose a JPEG, PNG, WebP, MP4 or WebM file no larger than 3 MB.");
       }
       const created = await createLearningSubmission({
         data: {
@@ -182,7 +182,7 @@ function LearningPage() {
               onChange={(event) => setImageFile(event.target.files?.[0] ?? null)}
               className="mt-2 block w-full text-sm" />
             <span className="mt-1 block text-xs text-ink-muted">
-              If you have permission to submit this media, ISIBUKO can send it to your configured Gemini API for visual analysis. The original is not saved in ISIBUKO by this first-pass analysis flow; the extracted result is saved for review. Maximum 10 MB.
+              If you have permission to submit this media, ISIBUKO can send it to your configured Gemini API for visual analysis. The original is not saved in ISIBUKO by this first-pass analysis flow; the extracted result is saved for review. Maximum 3 MB.
             </span>
           </label>
 
