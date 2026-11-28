@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseGeminiLearningOutput } from "./gemini.server.ts";
+import { hasValidMediaSignature, parseGeminiLearningOutput } from "./gemini.server.ts";
 
 test("normalises a structured hair extraction and bounds confidence", () => {
   const result = parseGeminiLearningOutput({
@@ -43,4 +43,13 @@ test("does not accept an unknown domain or unbounded text", () => {
 test("rejects malformed JSON and unexpected root values", () => {
   assert.throws(() => parseGeminiLearningOutput("{not json"));
   assert.throws(() => parseGeminiLearningOutput(null));
+});
+
+
+test("checks actual media signatures rather than trusting the browser MIME type", () => {
+  assert.equal(hasValidMediaSignature(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), "image/jpeg"), true);
+  assert.equal(hasValidMediaSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "image/png"), true);
+  assert.equal(hasValidMediaSignature(new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]), "video/mp4"), true);
+  assert.equal(hasValidMediaSignature(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]), "video/webm"), true);
+  assert.equal(hasValidMediaSignature(new Uint8Array([0x00, 0x00, 0x00, 0x00]), "image/jpeg"), false);
 });
