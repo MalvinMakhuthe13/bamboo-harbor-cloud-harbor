@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { validateLearningSubmission, type LearningDomain } from "./contracts";
-import { extractLearningFromMedia } from "./gemini.server";
+import { extractLearningFromMedia, type LearningVisualExtraction } from "./gemini.server";
 
 const permissionSchema = z.object({
   rightsBasis: z.enum(["isibuko-owned", "commercially-licensed"]).nullable(),
@@ -217,4 +217,120 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
       trainingStatus: "not_admitted" as const,
       reviewStatus: "needs_review" as const,
     };
+  });
+
+
+export const listLearningExtractions = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await getSql();
+    return sql.query<{
+      id: string;
+      submission_id: string;
+      output: LearningVisualExtraction;
+      confidence: string | number | null;
+      validation_status: string;
+      created_at: string;
+      content_url: string | null;
+      domain: string;
+      creator_handle: string | null;
+      rights_status: string;
+    }>(
+      "select e.id, e.submission_id, e.output, e.confidence, e.validation_status, e.created_at, " +
+        "s.content_url, s.domain, s.creator_handle, s.rights_status " +
+        "from isibuko_learning_extractions e " +
+        "join isibuko_learning_submissions s on s.id = e.submission_id and s.user_id = e.user_id " +
+        "where e.user_id = $1 and e.validation_status = 'needs_review' " +
+        "order by e.created_at desc limit 100",
+      [context.userId],
+    );
+  });
+
+export const reviewLearningExtraction = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator((input: unknown) => z.object({
+    extractionId: z.string().uuid(),
+    action: z.enum(["approve", "reject"]),
+    notes: z.string().max(2000).nullable().optional(),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const sql = await getSql();
+    if (data.action === "approve") {
+      const rows = await sql.query<{ knowledge_id: string }>(
+        "with source as (" +
+          " select e.id, e.user_id, e.submission_id, e.output, e.confidence " +
+          " from isibuko_learning_extractions e " +
+          " join isibuko_learning_submissions s on s.id = e.submission_id and s.user_id = e.user_id " +
+          " join isibuko_learning_permissions p on p.submission_id = s.id and p.user_id = s.user_id " +
+          " where e.id = $1 and e.user_id = $2 and e.validation_status = 'needs_review' " +
+          " and p.allows_knowledge_retention = true and p.revoked_at is null " +
+          " and (p.expires_at is null or p.expires_at > now())" +
+          "), knowledge as (" +
+          " insert into isibuko_learning_knowledge " +
+          " (user_id, submission_id, extraction_id, domain, concept_key, title, description, facts, confidence, review_status, reviewer_user_id, reviewed_at) " +
+          " select source.user_id, source.submission_id, source.id, " +
+          " case when source.output->>'detectedDomain' = 'unclassified' then 'styling' else source.output->>'detectedDomain' end, " +
+          " coalesce(nullif(lower(regexp_replace(left(source.output->>'summary', 100), '[^a-zA-Z0-9]+', '-', 'g')), ''), 'visual-reference'), " +
+          " coalesce(nullif(source.output->>'summary', ''), 'Visual reference'), " +
+          " coalesce(source.output->>'summary', ''), source.output, source.confidence, 'approved', $2, now() " +
+          " from source returning id, submission_id" +
+          "), updated_extraction as (" +
+          " update isibuko_learning_extractions e set validation_status = 'valid' " +
+          " from source where e.id = source.id and e.user_id = $2 returning e.submission_id" +
+          "), updated_submission as (" +
+          " update isibuko_learning_submissions s set status = 'approved', updated_at = now() " +
+          " from updated_extraction u where s.id = u.submission_id and s.user_id = $2 returning s.id" +
+          "), feedback as (" +
+          " insert into isibuko_learning_feedback (user_id, knowledge_id, action, reason) " +
+          " select $2, knowledge.id, 'approve', $3 from knowledge returning id" +
+          ") select knowledge.id as knowledge_id from knowledge join feedback on true join updated_submission on true",
+        [data.extractionId, context.userId, data.notes?.trim() || null],
+      );
+      if (!rows[0]) throw new Error("This extraction is no longer reviewable or its permission has been revoked.");
+      return { action: "approved" as const, knowledgeId: rows[0].knowledge_id };
+    }
+
+    const rows = await sql.query<{ id: string }>(
+      "with source as (" +
+        " select e.id, e.submission_id from isibuko_learning_extractions e " +
+        " join isibuko_learning_submissions s on s.id = e.submission_id and s.user_id = e.user_id " +
+        " where e.id = $1 and e.user_id = $2 and e.validation_status = 'needs_review'" +
+        "), updated_extraction as (" +
+        " update isibuko_learning_extractions e set validation_status = 'invalid' " +
+        " from source where e.id = source.id and e.user_id = $2 returning e.submission_id" +
+        "), updated_submission as (" +
+        " update isibuko_learning_submissions s set status = 'rejected', updated_at = now() " +
+        " from updated_extraction u where s.id = u.submission_id and s.user_id = $2 returning s.id" +
+        ") select id from updated_submission",
+      [data.extractionId, context.userId],
+    );
+    if (!rows[0]) throw new Error("This extraction is no longer reviewable.");
+    return { action: "rejected" as const };
+  });
+
+export const searchLearningKnowledge = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .inputValidator((input: unknown) => z.object({
+    query: z.string().trim().max(200).default(""),
+    domain: z.enum(["hair", "hairstyle", "braiding", "wig", "garment", "fashion", "fabric", "accessory", "beauty", "styling"]).optional(),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const sql = await getSql();
+    const term = data.query ? "%" + data.query.replace(/[\\%_]/g, "\\$&") + "%" : "%";
+    return sql.query<{
+      id: string;
+      domain: string;
+      concept_key: string;
+      title: string;
+      description: string | null;
+      facts: Record<string, unknown>;
+      confidence: string | number | null;
+      version: number;
+    }>(
+      "select id, domain, concept_key, title, description, facts, confidence, version " +
+        "from isibuko_learning_knowledge where user_id = $1 and review_status = 'approved' " +
+        "and ($2 = '%' or title ilike $2 or coalesce(description, '') ilike $2 or facts::text ilike $2) " +
+        "and ($3::text is null or domain = $3) order by updated_at desc limit 50",
+      [context.userId, term, data.domain ?? null],
+    );
   });
