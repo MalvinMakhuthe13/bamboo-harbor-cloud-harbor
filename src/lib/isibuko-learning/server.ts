@@ -111,7 +111,7 @@ export const listLearningSubmissions = createServerFn({ method: "GET" })
 const imageAnalysisSchema = z.object({
   submissionId: z.string().uuid(),
   mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"]),
-  mediaBase64: z.string().min(4).max(14 * 1024 * 1024),
+  mediaBase64: z.string().min(4).max(4 * 1024 * 1024),
   domainHint: z.enum(["hair", "hairstyle", "braiding", "wig", "garment", "fashion", "fabric", "accessory", "beauty", "styling", "unclassified"]),
   caption: z.string().max(1200).nullable().optional(),
 });
@@ -165,8 +165,8 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
       throw new Error("The uploaded media encoding is invalid.");
     }
     const bytes = Buffer.from(base64, "base64");
-    if (bytes.length < 1 || bytes.length > 10 * 1024 * 1024 || bytes.toString("base64") !== base64) {
-      throw new Error("The media must be valid and no larger than 10 MB.");
+    if (bytes.length < 1 || bytes.length > 3 * 1024 * 1024 || bytes.toString("base64") !== base64) {
+      throw new Error("The media must be valid and no larger than 3 MB.");
     }
 
     const result = await extractLearningFromMedia({
