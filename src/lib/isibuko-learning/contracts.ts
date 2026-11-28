@@ -93,6 +93,9 @@ export function assessLearningPermission(
   if (!permission.rightsBasis) reasons.push("Ownership or a commercial licence has not been recorded.");
   if (!permission.rightsHolder.trim()) reasons.push("The rights holder is missing.");
   if (!permission.agreementReference.trim()) reasons.push("A licence or permission reference is missing.");
+  if (permission.agreementScope !== "product-use" && permission.agreementScope !== "ai-training") {
+    reasons.push("The agreement must explicitly cover product use or AI training.");
+  }
   if (!permission.consentId.trim()) reasons.push("A consent or permission record is missing.");
   if (!validExpiry) reasons.push("The permission has expired or has an invalid expiry date.");
   if (isRevoked) reasons.push("Permission has been revoked.");
