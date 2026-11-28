@@ -160,7 +160,7 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
       throw new Error("The recorded permission has expired.");
     }
 
-    const base64 = data.imageBase64.replace(/\s/g, "");
+    const base64 = data.mediaBase64.replace(/\s/g, "");
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 !== 0) {
       throw new Error("The uploaded media encoding is invalid.");
     }
@@ -169,7 +169,7 @@ export const analyseLearningMedia = createServerFn({ method: "POST" })
       throw new Error("The media must be valid and no larger than 10 MB.");
     }
 
-    const result = await extractLearningFromImage({
+    const result = await extractLearningFromMedia({
       bytes: new Uint8Array(bytes),
       mimeType: data.mimeType,
       domainHint: data.domainHint,
