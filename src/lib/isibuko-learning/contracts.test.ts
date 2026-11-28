@@ -16,6 +16,7 @@ const permission: LearningPermission = {
   consentId: "CONSENT-001",
   allowsStorage: true,
   allowsAiAnalysis: true,
+  allowsKnowledgeRetention: true,
   allowsTraining: true,
   allowsPersonImagery: true,
 };
@@ -39,6 +40,7 @@ test("permits knowledge analysis without silently granting training", () => {
   );
   assert.equal(result.canStore, true);
   assert.equal(result.canAnalyse, true);
+  assert.equal(result.canRetainKnowledge, true);
   assert.equal(result.canTrain, false);
 });
 
@@ -48,6 +50,7 @@ test("blocks training when a person is shown without explicit person-imagery per
     { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
   );
   assert.equal(result.canAnalyse, false);
+  assert.equal(result.canRetainKnowledge, false);
   assert.equal(result.canTrain, false);
 });
 
