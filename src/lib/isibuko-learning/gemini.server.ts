@@ -195,7 +195,7 @@ export async function extractLearningFromMedia(input: {
   try {
     const isVideo = input.mimeType.startsWith("video/");
     const mediaContent = isVideo
-      ? { type: "video", data: Buffer.from(input.bytes).toString("base64"), mime_type: input.mimeType, processing: "static" }
+      ? { type: "video", data: Buffer.from(input.bytes).toString("base64"), mime_type: input.mimeType }
       : { type: "image", data: Buffer.from(input.bytes).toString("base64"), mime_type: input.mimeType };
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST",
