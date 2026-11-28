@@ -142,6 +142,15 @@ const responseSchema = {
   required: ["summary", "detectedDomain", "attributes", "visibleSteps", "confidence", "uncertaintyNotes", "tags"],
 };
 
+export function hasValidMediaSignature(bytes: Uint8Array, mimeType: string): boolean {
+  if (mimeType === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (mimeType === "image/png") return bytes.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => bytes[i] === v);
+  if (mimeType === "image/webp") return bytes.length >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF" && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
+  if (mimeType === "video/mp4") return bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp";
+  if (mimeType === "video/webm") return bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+  return false;
+}
+
 export async function extractLearningFromMedia(input: {
   bytes: Uint8Array;
   mimeType: string;
@@ -155,14 +164,17 @@ export async function extractLearningFromMedia(input: {
     throw new LearningProviderError("Only JPEG, PNG, WebP, MP4 and WebM media are currently supported.", "INVALID_MEDIA");
   }
   if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength < 1 || input.bytes.byteLength > 10 * 1024 * 1024) {
-    throw new LearningProviderError("The image must be between 1 byte and 10 MB.", "INVALID_MEDIA");
+    throw new LearningProviderError("The media must be between 1 byte and 10 MB.", "INVALID_MEDIA");
+  }
+  if (!hasValidMediaSignature(input.bytes, input.mimeType)) {
+    throw new LearningProviderError("The uploaded file does not match its declared media type.", "INVALID_MEDIA");
   }
 
   const modelId = env("ISIBUKO_LEARNING_GEMINI_MODEL") ?? "gemini-3.8-flash";
   const caption = cleanText(input.caption, 1200);
   const prompt = [
     "You are ISIBUKO's visual learning analyst for African hair, hairstyles, wigs, braiding, beauty, fashion and garments. For video, describe temporal changes and list only steps that are visibly demonstrated.",
-    "Describe only details directly visible in the supplied image. Do not infer identity, ethnicity, race, age, health, personality or other sensitive traits.",
+    "Describe only details directly visible in the supplied image or video. Do not infer identity, ethnicity, race, age, health, personality or other sensitive traits.",
     "Do not claim exact fibre, hair composition, fabric composition, dimensions, product authenticity or technique when the image does not establish it.",
     "For hair, distinguish visible curl/coil pattern from a definitive hair-type label; use uncertaintyNotes when lighting, styling or image quality makes this uncertain.",
     "For braiding, name a technique only when the visible structure supports it. For wigs, describe visible construction cues, not hidden cap details.",
