@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AnnotateRouteImport } from './routes/annotate'
 import { Route as BenchRouteImport } from './routes/bench'
 import { Route as LabRouteImport } from './routes/lab'
+import { Route as LearningRouteImport } from './routes/learning'
 import { Route as MirrorRouteImport } from './routes/mirror'
 import { Route as RailRouteImport } from './routes/rail'
 import { Route as ScienceRouteImport } from './routes/science'
@@ -37,6 +38,11 @@ const BenchRoute = BenchRouteImport.update({
 const LabRoute = LabRouteImport.update({
   id: '/lab',
   path: '/lab',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LearningRoute = LearningRouteImport.update({
+  id: '/learning',
+  path: '/learning',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MirrorRoute = MirrorRouteImport.update({
@@ -70,6 +76,9 @@ export interface FileRoutesByFullPath {
   '/annotate': typeof AnnotateRoute
   '/bench': typeof BenchRoute
   '/lab': typeof LabRoute
+  '/learning': typeof LearningRoute
+  '/learning': typeof LearningRoute
+  '/learning': typeof LearningRoute
   '/mirror': typeof MirrorRoute
   '/rail': typeof RailRoute
   '/science': typeof ScienceRoute
@@ -106,6 +115,7 @@ export interface FileRouteTypes {
     | '/annotate'
     | '/bench'
     | '/lab'
+    | '/learning'
     | '/mirror'
     | '/rail'
     | '/science'
@@ -140,6 +150,7 @@ export interface RootRouteChildren {
   AnnotateRoute: typeof AnnotateRoute
   BenchRoute: typeof BenchRoute
   LabRoute: typeof LabRoute
+  LearningRoute: typeof LearningRoute
   MirrorRoute: typeof MirrorRoute
   RailRoute: typeof RailRoute
   ScienceRoute: typeof ScienceRoute
@@ -175,6 +186,13 @@ declare module '@tanstack/react-router' {
       path: '/lab'
       fullPath: '/lab'
       preLoaderRoute: typeof LabRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/learning': {
+      id: '/learning'
+      path: '/learning'
+      fullPath: '/learning'
+      preLoaderRoute: typeof LearningRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mirror': {
@@ -220,6 +238,7 @@ const rootRouteChildren: RootRouteChildren = {
   AnnotateRoute: AnnotateRoute,
   BenchRoute: BenchRoute,
   LabRoute: LabRoute,
+  LearningRoute: LearningRoute,
   MirrorRoute: MirrorRoute,
   RailRoute: RailRoute,
   ScienceRoute: ScienceRoute,
