@@ -62,6 +62,11 @@ test("blocks revoked and expired permissions", () => {
   );
   assert.equal(revoked.canStore, false);
   assert.equal(expired.canAnalyse, false);
+  const malformedRevocation = assessLearningPermission(
+    { ...permission, revokedAt: "not-a-date" },
+    { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  assert.equal(malformedRevocation.canStore, false);
 });
 
 test("requires explicit permissions before a link submission is accepted", () => {
