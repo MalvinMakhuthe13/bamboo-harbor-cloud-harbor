@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { validateLearningSubmission, type LearningDomain, type LearningSourcePlatform } from "./contracts";
+import { validateLearningSubmission, type LearningDomain } from "./contracts";
 import { extractLearningFromMedia, type LearningVisualExtraction } from "./gemini.server";
 
 const permissionSchema = z.object({
@@ -55,7 +55,7 @@ export const createLearningSubmission = createServerFn({ method: "POST" })
         "), permission as (" +
         " insert into isibuko_learning_permissions " +
         " (user_id, submission_id, rights_basis, rights_holder, agreement_reference, agreement_scope, commercial_training, consent_id, allows_storage, allows_ai_analysis, allows_knowledge_retention, allows_training, allows_person_imagery, expires_at, revoked_at) " +
-        " select $1, id, $7, $8, $9, $10, $11, $12, $13, $14, $20, $15, $16, $17, $18 from submission " +
+        " select $1, id, $8, $9, $10, $11, $12, $13, $14, $15, $21, $16, $17, $18, $19 from submission " +
         " returning submission_id" +
         ") select submission.id, submission.status, submission.rights_status, submission.submitted_at " +
         "from submission join permission on permission.submission_id = submission.id",
