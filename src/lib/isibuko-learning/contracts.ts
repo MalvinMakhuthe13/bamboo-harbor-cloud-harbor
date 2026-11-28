@@ -85,10 +85,12 @@ export function assessLearningPermission(
 ): LearningAdmission {
   const reasons: string[] = [];
   const now = options.now ?? new Date();
-  const expiry = permission.expiresAt ? Date.parse(permission.expiresAt) : null;
-  const revoked = permission.revokedAt ? Date.parse(permission.revokedAt) : null;
-  const validExpiry = expiry === null || (Number.isFinite(expiry) && expiry > now.getTime());
-  const isRevoked = revoked !== null && (!Number.isFinite(revoked) || revoked <= now.getTime());
+  const hasExpiry = permission.expiresAt !== undefined && permission.expiresAt !== null;
+  const hasRevocation = permission.revokedAt !== undefined && permission.revokedAt !== null;
+  const expiry = hasExpiry ? Date.parse(permission.expiresAt as string) : null;
+  const revoked = hasRevocation ? Date.parse(permission.revokedAt as string) : null;
+  const validExpiry = !hasExpiry || (Number.isFinite(expiry) && expiry! > now.getTime());
+  const isRevoked = hasRevocation && (!Number.isFinite(revoked) || revoked! <= now.getTime());
 
   if (!permission.rightsBasis) reasons.push("Ownership or a commercial licence has not been recorded.");
   if (!permission.rightsHolder.trim()) reasons.push("The rights holder is missing.");
