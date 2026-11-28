@@ -14,6 +14,7 @@ const permissionSchema = z.object({
   consentId: z.string().max(200),
   allowsStorage: z.boolean(),
   allowsAiAnalysis: z.boolean(),
+  allowsKnowledgeRetention: z.boolean(),
   allowsTraining: z.boolean(),
   allowsPersonImagery: z.boolean().nullable(),
   expiresAt: z.string().nullable().optional(),
@@ -47,13 +48,13 @@ export const createLearningSubmission = createServerFn({ method: "POST" })
     }>(
       "with submission as (" +
         " insert into isibuko_learning_submissions " +
-        " (user_id, channel, content_url, media_kind, domain, creator_handle, caption_text, submitted_by, status, rights_status) " +
-        " values ($1, 'instagram_link', $2, $3, $4, $5, $6, $1, 'rights_review', 'pending') " +
+        " (user_id, channel, content_url, media_kind, domain, creator_handle, caption_text, submitted_by, status, rights_status, content_contains_people) " +
+        " values ($1, 'instagram_link', $2, $3, $4, $5, $6, $1, 'rights_review', 'pending', $19) " +
         " returning id, status, rights_status, submitted_at" +
         "), permission as (" +
         " insert into isibuko_learning_permissions " +
-        " (user_id, submission_id, rights_basis, rights_holder, agreement_reference, agreement_scope, commercial_training, consent_id, allows_storage, allows_ai_analysis, allows_training, allows_person_imagery, expires_at, revoked_at) " +
-        " select $1, id, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18 from submission " +
+        " (user_id, submission_id, rights_basis, rights_holder, agreement_reference, agreement_scope, commercial_training, consent_id, allows_storage, allows_ai_analysis, allows_knowledge_retention, allows_training, allows_person_imagery, expires_at, revoked_at) " +
+        " select $1, id, $7, $8, $9, $10, $11, $12, $13, $14, $20, $15, $16, $17, $18 from submission " +
         " returning submission_id" +
         ") select submission.id, submission.status, submission.rights_status, submission.submitted_at " +
         "from submission join permission on permission.submission_id = submission.id",
@@ -76,6 +77,8 @@ export const createLearningSubmission = createServerFn({ method: "POST" })
         data.permission.allowsPersonImagery,
         data.permission.expiresAt ?? null,
         data.permission.revokedAt ?? null,
+        data.contentContainsPeople ?? true,
+        data.permission.allowsKnowledgeRetention,
       ],
     );
     const created = rows[0];
@@ -127,12 +130,14 @@ export const analyseLearningImage = createServerFn({ method: "POST" })
       allows_storage: boolean;
       allows_ai_analysis: boolean;
       allows_person_imagery: boolean | null;
+      allows_knowledge_retention: boolean;
+      content_contains_people: boolean;
       expires_at: string | null;
       revoked_at: string | null;
       status: string;
     }>(
       "select s.domain, s.status, p.rights_basis, p.rights_holder, p.agreement_reference, " +
-        "p.consent_id, p.allows_storage, p.allows_ai_analysis, p.allows_person_imagery, " +
+        "p.consent_id, p.allows_storage, p.allows_ai_analysis, p.allows_knowledge_retention, p.allows_person_imagery, s.content_contains_people, " +
         "p.expires_at, p.revoked_at " +
         "from isibuko_learning_submissions s " +
         "join isibuko_learning_permissions p on p.submission_id = s.id and p.user_id = s.user_id " +
@@ -144,10 +149,10 @@ export const analyseLearningImage = createServerFn({ method: "POST" })
     if (!record.rights_basis || !record.rights_holder.trim() || !record.agreement_reference.trim() || !record.consent_id.trim()) {
       throw new Error("The rights-holder and permission record is incomplete.");
     }
-    if (!record.allows_storage || !record.allows_ai_analysis) {
-      throw new Error("Explicit media-storage and AI-analysis permission are required.");
+    if (!record.allows_ai_analysis || !record.allows_knowledge_retention) {
+      throw new Error("Explicit AI-analysis and derived-knowledge retention permission are required.");
     }
-    if (record.allows_person_imagery !== true) {
+    if (record.content_contains_people && record.allows_person_imagery !== true) {
       throw new Error("Explicit permission to process images containing people is required. This check is intentionally conservative.");
     }
     if (record.revoked_at) throw new Error("Permission has been revoked.");
@@ -179,7 +184,8 @@ export const analyseLearningImage = createServerFn({ method: "POST" })
         " from isibuko_learning_submissions s " +
         " join isibuko_learning_permissions p on p.submission_id = s.id and p.user_id = s.user_id " +
         " where s.id = $2 and s.user_id = $1 and s.status not in ('deleted','rejected') " +
-        " and p.allows_ai_analysis = true and p.allows_storage = true and p.allows_person_imagery = true " +
+        " and p.allows_ai_analysis = true and p.allows_knowledge_retention = true " +
+        " and (s.content_contains_people = false or p.allows_person_imagery = true) " +
         " and p.revoked_at is null and (p.expires_at is null or p.expires_at > now()) " +
         " returning id, created_at, submission_id" +
         "), updated as (" +
