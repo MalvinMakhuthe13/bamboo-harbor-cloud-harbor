@@ -95,3 +95,13 @@ test("allows analysis and derived knowledge retention without storing original m
   assert.equal(result.canStore, false);
   assert.equal(result.canTrain, false);
 });
+
+
+test("requires a declared agreement scope before learning", () => {
+  const result = assessLearningPermission(
+    { ...permission, agreementScope: null },
+    { contentContainsPeople: false, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  assert.equal(result.canAnalyse, false);
+  assert.equal(result.canRetainKnowledge, false);
+});
