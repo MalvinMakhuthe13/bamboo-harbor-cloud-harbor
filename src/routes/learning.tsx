@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { Nav } from "@/components/site/Nav";
 import {
-  analyseLearningImage,
+  analyseLearningMedia,
   createLearningSubmission,
   listLearningSubmissions,
 } from "@/lib/isibuko-learning/server";
@@ -31,7 +31,7 @@ function LearningPage() {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof analyseLearningImage>> | null>(null);
+  const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof analyseLearningMedia>> | null>(null);
   const [mediaKind, setMediaKind] = useState<"image" | "carousel" | "video" | "reel" | "unknown">("reel");
   const [domain, setDomain] = useState<(typeof domains)[number][0]>("hairstyle");
   const [creatorHandle, setCreatorHandle] = useState("");
@@ -90,7 +90,7 @@ function LearningPage() {
         for (let offset = 0; offset < bytes.length; offset += 0x8000) {
           binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
         }
-        const result = await analyseLearningImage({
+        const result = await analyseLearningMedia({
           data: {
             submissionId: created.id,
             mimeType: imageFile.type as "image/jpeg" | "image/png" | "image/webp" | "video/mp4" | "video/webm",
@@ -155,7 +155,7 @@ function LearningPage() {
               onChange={(event) => setImageFile(event.target.files?.[0] ?? null)}
               className="mt-2 block w-full text-sm" />
             <span className="mt-1 block text-xs text-ink-muted">
-              If you have permission to submit the image, ISIBUKO can send it to your configured Gemini API for visual analysis. The original is not saved in ISIBUKO by this first-pass analysis flow; the extracted result is saved for review. Maximum 10 MB.
+              If you have permission to submit this media, ISIBUKO can send it to your configured Gemini API for visual analysis. The original is not saved in ISIBUKO by this first-pass analysis flow; the extracted result is saved for review. Maximum 10 MB.
             </span>
           </label>
 
