@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: isibuko-learning-ci-\${{ github.ref }}
+  group: isibuko-learning-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
