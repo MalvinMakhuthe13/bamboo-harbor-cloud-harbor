@@ -27,7 +27,7 @@ Do not replace the existing mirror, MediaPipe workers, compositor, product catal
 2. Connected account sync: connect an eligible professional account using Meta's supported OAuth/API permissions. Store credentials in a secret manager; database stores only a credential reference and granted scopes.
 3. Discovery: discover content only through supported APIs, licensed partner feeds, or creator-submitted references. Do not scrape login sessions, private accounts, or evade rate limits.
 
-A URL submission is metadata only until a permitted access method is available. Do not download media merely because a link is public. Public visibility is not a training licence.
+A URL submission is metadata only until a permitted access method is available. Do not download media merely because a link is public. Public visibility is not a training licence. A creator-authorised image or short video can be uploaded separately for analysis; the first pass does not scrape Instagram or retain the original media.
 
 ## Processing lifecycle
 
@@ -37,8 +37,8 @@ Each submission has source provenance, a permission record, assets, processing j
 
 ## Knowledge vs training
 
-- Knowledge analysis requires explicit permission to store the material and analyse it with AI.
-- Commercial model training additionally requires an agreement whose scope explicitly includes AI training, explicit commercial-training permission, and separate person-imagery permission if people appear.
+- Knowledge analysis requires explicit permission to analyse the media with AI and retain derived knowledge. Original-media storage is a separate permission.
+- Commercial model training additionally requires original-media storage permission, an agreement whose scope explicitly includes AI training, explicit commercial-training permission, and separate person-imagery permission if people appear.
 - Product-use permission does not imply AI-training permission.
 - Unknown, revoked, expired or contradictory permissions block storage/analysis/training as applicable.
 - Customer mirror frames are never silently collected for learning. Training consent must be separate from virtual try-on consent.
@@ -49,7 +49,7 @@ Each submission has source provenance, a permission record, assets, processing j
 - API: authenticated TanStack Start server functions using authMiddleware.
 - Database: app's existing Neon/PGLite Postgres migration mechanism. This repository does not use Supabase RLS for this app's core data path; all queries must include verified user_id.
 - Media: private object-storage adapter. Do not put image/video bytes in Postgres or localStorage. Connect to R2 only after existing deployment credentials and signed upload/download patterns are verified.
-- Extraction: provider-neutral multimodal adapter. Verify the actual Gemini implementation on the selected branch before wiring a model; do not assume an SDK/provider exists based on another branch.
+- Extraction: server-only Google Gemini REST adapter using GEMINI_API_KEY or GOOGLE_API_KEY. Default model is gemini-3.8-flash; override with ISIBUKO_LEARNING_GEMINI_MODEL. The API key remains server-side. JPEG, PNG, WebP, MP4 and WebM uploads are accepted in the first pass with a 10 MB limit. Only structured extraction output is retained for human review; original media is not saved by this flow.
 - Retrieval: begin with PostgreSQL metadata and text search. Add pgvector only after confirming extension availability in both Neon and PGLite or implementing a production-only vector path with a tested preview fallback.
 - Training: export only independently reviewed, rights-cleared examples into versioned datasets.
 
@@ -72,7 +72,7 @@ Instagram is not an unrestricted third-party content API. Connected account sync
 1. Database schema and pure permission/URL contracts.
 2. Authenticated manual submission UI and status view.
 3. Private media upload adapter and secure asset processing.
-4. Multimodal extraction adapter with schema validation.
+4. Gemini visual extraction for authorised JPEG, PNG, WebP, MP4 and WebM uploads with schema validation.
 5. Review UI that reuses existing fact and annotation concepts.
 6. Searchable knowledge service for ISIBUKO only.
 7. Meta account connection and scheduled sync after API permissions are verified.
