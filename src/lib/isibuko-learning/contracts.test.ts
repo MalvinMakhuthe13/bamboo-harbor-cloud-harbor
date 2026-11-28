@@ -38,7 +38,7 @@ test("permits knowledge analysis without silently granting training", () => {
     { contentContainsPeople: false, now: new Date("2026-11-28T00:00:00Z") },
   );
   assert.equal(result.canStore, true);
-  assert.equal(result.canAnalyse, false);
+  assert.equal(result.canAnalyse, true);
   assert.equal(result.canTrain, false);
 });
 
@@ -47,7 +47,7 @@ test("blocks training when a person is shown without explicit person-imagery per
     { ...permission, allowsPersonImagery: false },
     { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
   );
-  assert.equal(result.canAnalyse, true);
+  assert.equal(result.canAnalyse, false);
   assert.equal(result.canTrain, false);
 });
 
