@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { validateLearningSubmission, type LearningDomain } from "./contracts";
+import { validateLearningSubmission, type LearningDomain, type LearningSourcePlatform } from "./contracts";
 import { extractLearningFromMedia, type LearningVisualExtraction } from "./gemini.server";
 
 const permissionSchema = z.object({
@@ -22,7 +22,8 @@ const permissionSchema = z.object({
 });
 
 const submissionSchema = z.object({
-  channel: z.literal("instagram_link"),
+  channel: z.literal("source_link"),
+  sourcePlatform: z.enum(["instagram", "youtube", "facebook", "tiktok", "pinterest", "website", "other"]),
   contentUrl: z.string().url().max(2048),
   mediaKind: z.enum(["image", "carousel", "video", "reel", "unknown"]),
   domain: z.enum(["hair", "hairstyle", "braiding", "wig", "garment", "fashion", "fabric", "accessory", "beauty", "styling", "unclassified"]),
@@ -48,8 +49,8 @@ export const createLearningSubmission = createServerFn({ method: "POST" })
     }>(
       "with submission as (" +
         " insert into isibuko_learning_submissions " +
-        " (user_id, channel, content_url, media_kind, domain, creator_handle, caption_text, submitted_by, status, rights_status, content_contains_people) " +
-        " values ($1, 'instagram_link', $2, $3, $4, $5, $6, $1, 'rights_review', 'pending', $19) " +
+        " (user_id, channel, source_platform, content_url, media_kind, domain, creator_handle, caption_text, submitted_by, status, rights_status, content_contains_people) " +
+        " values ($1, 'source_link', $2, $3, $4, $5, $6, $7, $1, 'rights_review', 'pending', $20) " +
         " returning id, status, rights_status, submitted_at" +
         "), permission as (" +
         " insert into isibuko_learning_permissions " +
@@ -60,6 +61,7 @@ export const createLearningSubmission = createServerFn({ method: "POST" })
         "from submission join permission on permission.submission_id = submission.id",
       [
         context.userId,
+        data.sourcePlatform,
         checked.normalisedUrl,
         data.mediaKind,
         data.domain,
