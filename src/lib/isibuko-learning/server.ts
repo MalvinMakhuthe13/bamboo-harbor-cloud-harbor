@@ -116,7 +116,7 @@ const imageAnalysisSchema = z.object({
   caption: z.string().max(1200).nullable().optional(),
 });
 
-export const analyseLearningImage = createServerFn({ method: "POST" })
+export const analyseLearningMedia = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .inputValidator((input: unknown) => imageAnalysisSchema.parse(input))
   .handler(async ({ data, context }) => {
