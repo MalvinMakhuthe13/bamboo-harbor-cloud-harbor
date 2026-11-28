@@ -74,6 +74,7 @@ function LearningPage() {
         ? "Knowledge approved and added to your private ISIBUKO learning library. It has not been admitted to model training."
         : "Extraction rejected. It will not be added to your learning library or training data.");
       await router.invalidate();
+      setKnowledgeResults(await searchLearningKnowledge({ data: { query: knowledgeQuery } }));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The review action could not be saved.");
     } finally {
@@ -368,7 +369,7 @@ function LearningPage() {
             {submissions.map((item) => (
               <article key={item.id} className="rounded-xl border border-line/30 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{item.domain} · {item.media_kind}</span>
+                  <span className="text-sm font-medium">{item.source_platform} · {item.domain} · {item.media_kind}</span>
                   <span className="text-xs text-ink-muted">{item.status} · rights {item.rights_status}</span>
                 </div>
                 <a href={item.content_url ?? "#"} target="_blank" rel="noreferrer" className="mt-2 block break-all text-sm underline">
