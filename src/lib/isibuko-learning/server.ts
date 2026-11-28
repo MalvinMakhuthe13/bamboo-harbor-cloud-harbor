@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { validateLearningSubmission, type LearningDomain } from "./contracts";
-import { extractLearningFromImage } from "./gemini.server";
+import { extractLearningFromMedia } from "./gemini.server";
 
 const permissionSchema = z.object({
   rightsBasis: z.enum(["isibuko-owned", "commercially-licensed"]).nullable(),
@@ -110,8 +110,8 @@ export const listLearningSubmissions = createServerFn({ method: "GET" })
 
 const imageAnalysisSchema = z.object({
   submissionId: z.string().uuid(),
-  mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
-  imageBase64: z.string().min(4).max(14 * 1024 * 1024),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"]),
+  mediaBase64: z.string().min(4).max(14 * 1024 * 1024),
   domainHint: z.enum(["hair", "hairstyle", "braiding", "wig", "garment", "fashion", "fabric", "accessory", "beauty", "styling", "unclassified"]),
   caption: z.string().max(1200).nullable().optional(),
 });
@@ -156,17 +156,17 @@ export const analyseLearningImage = createServerFn({ method: "POST" })
       throw new Error("Explicit permission to process images containing people is required. This check is intentionally conservative.");
     }
     if (record.revoked_at) throw new Error("Permission has been revoked.");
-    if (record.expires_at && Date.parse(record.expires_at) <= Date.now()) {
+    if (record.expires_at && (!Number.isFinite(Date.parse(record.expires_at)) || Date.parse(record.expires_at) <= Date.now())) {
       throw new Error("The recorded permission has expired.");
     }
 
     const base64 = data.imageBase64.replace(/\s/g, "");
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 !== 0) {
-      throw new Error("The uploaded image encoding is invalid.");
+      throw new Error("The uploaded media encoding is invalid.");
     }
     const bytes = Buffer.from(base64, "base64");
     if (bytes.length < 1 || bytes.length > 10 * 1024 * 1024 || bytes.toString("base64") !== base64) {
-      throw new Error("The image must be valid and no larger than 10 MB.");
+      throw new Error("The media must be valid and no larger than 10 MB.");
     }
 
     const result = await extractLearningFromImage({
@@ -186,6 +186,8 @@ export const analyseLearningImage = createServerFn({ method: "POST" })
         " where s.id = $2 and s.user_id = $1 and s.status not in ('deleted','rejected') " +
         " and p.allows_ai_analysis = true and p.allows_knowledge_retention = true " +
         " and (s.content_contains_people = false or p.allows_person_imagery = true) " +
+        " and p.rights_basis is not null and length(trim(p.rights_holder)) > 0 " +
+        " and length(trim(p.agreement_reference)) > 0 and length(trim(p.consent_id)) > 0 " +
         " and p.revoked_at is null and (p.expires_at is null or p.expires_at > now()) " +
         " returning id, created_at, submission_id" +
         "), updated as (" +
