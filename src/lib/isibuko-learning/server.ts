@@ -263,8 +263,11 @@ export const reviewLearningExtraction = createServerFn({ method: "POST" })
           " join isibuko_learning_submissions s on s.id = e.submission_id and s.user_id = e.user_id " +
           " join isibuko_learning_permissions p on p.submission_id = s.id and p.user_id = s.user_id " +
           " where e.id = $1 and e.user_id = $2 and e.validation_status = 'needs_review' " +
-          " and p.allows_knowledge_retention = true and p.revoked_at is null " +
-          " and (p.expires_at is null or p.expires_at > now())" +
+          " and p.allows_ai_analysis = true and p.allows_knowledge_retention = true " +
+          " and p.rights_basis is not null and length(trim(p.rights_holder)) > 0 " +
+          " and length(trim(p.agreement_reference)) > 0 and length(trim(p.consent_id)) > 0 " +
+          " and (s.content_contains_people = false or p.allows_person_imagery = true) " +
+          " and p.revoked_at is null and (p.expires_at is null or p.expires_at > now())" +
           "), knowledge as (" +
           " insert into isibuko_learning_knowledge " +
           " (user_id, submission_id, extraction_id, domain, concept_key, title, description, facts, confidence, review_status, reviewer_user_id, reviewed_at) " +
