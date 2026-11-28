@@ -355,7 +355,7 @@ export const searchLearningKnowledge = createServerFn({ method: "GET" })
       concept_key: string;
       title: string;
       description: string | null;
-      facts: Record<string, unknown>;
+      facts: LearningVisualExtraction;
       confidence: string | number | null;
       version: number;
     }>(
