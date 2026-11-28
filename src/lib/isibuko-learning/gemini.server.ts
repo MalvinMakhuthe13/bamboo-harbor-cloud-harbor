@@ -158,7 +158,7 @@ export async function extractLearningFromImage(input: {
     throw new LearningProviderError("The image must be between 1 byte and 10 MB.", "INVALID_MEDIA");
   }
 
-  const modelId = env("ISIBUKO_LEARNING_GEMINI_MODEL") ?? "gemini-2.5-flash";
+  const modelId = env("ISIBUKO_LEARNING_GEMINI_MODEL") ?? "gemini-3.8-flash";
   const caption = cleanText(input.caption, 1200);
   const prompt = [
     "You are ISIBUKO's visual learning analyst for African hair, hairstyles, wigs, braiding, beauty, fashion and garments.",
@@ -180,10 +180,10 @@ export async function extractLearningFromImage(input: {
   input.signal?.addEventListener("abort", abort, { once: true });
   try {
     const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelId) + ":generateContent?key=" + encodeURIComponent(apiKey),
+      "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelId) + ":generateContent",
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
         signal: controller.signal,
         body: JSON.stringify({
           contents: [{
