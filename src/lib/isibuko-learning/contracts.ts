@@ -29,6 +29,7 @@ export type LearningPermission = {
   consentId: string;
   allowsStorage: boolean;
   allowsAiAnalysis: boolean;
+  allowsKnowledgeRetention: boolean;
   allowsTraining: boolean;
   allowsPersonImagery: boolean | null;
   expiresAt?: string | null;
@@ -50,6 +51,7 @@ export type LearningSubmissionDraft = {
 export type LearningAdmission = {
   canStore: boolean;
   canAnalyse: boolean;
+  canRetainKnowledge: boolean;
   canTrain: boolean;
   reasons: string[];
 };
@@ -98,21 +100,23 @@ export function assessLearningPermission(
   const basePermission = reasons.length === 0;
   const canStore = basePermission && permission.allowsStorage;
   const personPermission = !options.contentContainsPeople || permission.allowsPersonImagery === true;
-  const canAnalyse = canStore && permission.allowsAiAnalysis && personPermission;
+  const canAnalyse = basePermission && permission.allowsAiAnalysis && personPermission;
+  const canRetainKnowledge = canAnalyse && permission.allowsKnowledgeRetention;
   const trainingScope =
     permission.agreementScope === "ai-training" &&
     permission.commercialTraining === true &&
     permission.allowsTraining === true &&
     personPermission;
-  const canTrain = canAnalyse && trainingScope;
+  const canTrain = canRetainKnowledge && canStore && trainingScope;
 
-  if (!permission.allowsStorage) reasons.push("Storage permission is not granted.");
-  if (permission.allowsStorage && !permission.allowsAiAnalysis) reasons.push("AI analysis permission is not granted.");
+  if (!permission.allowsStorage) reasons.push("Permission to store the original media is not granted.");
+  if (!permission.allowsAiAnalysis) reasons.push("AI analysis permission is not granted.");
+  if (!permission.allowsKnowledgeRetention) reasons.push("Permission to retain extracted knowledge is not granted.");
   if (permission.allowsTraining && !trainingScope) reasons.push("The agreement does not explicitly permit commercial AI training and required person-imagery use.");
   if (options.contentContainsPeople && permission.allowsPersonImagery !== true) {
     reasons.push("The content contains a person but person-imagery permission is not granted.");
   }
-  return { canStore, canAnalyse, canTrain, reasons };
+  return { canStore, canAnalyse, canRetainKnowledge, canTrain, reasons };
 }
 
 export function validateLearningSubmission(
@@ -128,8 +132,8 @@ export function validateLearningSubmission(
   const admission = assessLearningPermission(draft.permission, {
     contentContainsPeople: draft.contentContainsPeople !== false,
   });
-  if (!admission.canStore || !admission.canAnalyse) {
-    return { ok: false, reason: admission.reasons.join(" ") || "Storage and AI-analysis permissions are required." };
+  if (!admission.canAnalyse || !admission.canRetainKnowledge) {
+    return { ok: false, reason: admission.reasons.join(" ") || "AI-analysis and knowledge-retention permissions are required." };
   }
   return { ok: true, admission, normalisedUrl };
 }
