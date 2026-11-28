@@ -56,8 +56,8 @@ function LearningPage() {
     setMessage("");
     setAnalysis(null);
     try {
-      if (imageFile && (!["image/jpeg", "image/png", "image/webp"].includes(imageFile.type) || imageFile.size > 10 * 1024 * 1024)) {
-        throw new Error("Choose a JPEG, PNG or WebP image no larger than 10 MB.");
+      if (imageFile && (!["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"].includes(imageFile.type) || imageFile.size > 10 * 1024 * 1024)) {
+        throw new Error("Choose a JPEG, PNG, WebP, MP4 or WebM file no larger than 10 MB.");
       }
       const created = await createLearningSubmission({
         data: {
@@ -93,8 +93,8 @@ function LearningPage() {
         const result = await analyseLearningImage({
           data: {
             submissionId: created.id,
-            mimeType: imageFile.type as "image/jpeg" | "image/png" | "image/webp",
-            imageBase64: btoa(binary),
+            mimeType: imageFile.type as "image/jpeg" | "image/png" | "image/webp" | "video/mp4" | "video/webm",
+            mediaBase64: btoa(binary),
             domainHint: domain,
             caption: null,
           },
@@ -150,8 +150,8 @@ function LearningPage() {
             <input value={creatorHandle} onChange={(event) => setCreatorHandle(event.target.value)}
               placeholder="@creator" className="mt-2 min-h-11 w-full rounded-xl border border-line/40 bg-transparent px-3" />
           </label>
-          <label className="block text-sm">Optional authorised reference image
-            <input type="file" accept="image/jpeg,image/png,image/webp"
+          <label className="block text-sm">Optional authorised reference image or short video
+            <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
               onChange={(event) => setImageFile(event.target.files?.[0] ?? null)}
               className="mt-2 block w-full text-sm" />
             <span className="mt-1 block text-xs text-ink-muted">
