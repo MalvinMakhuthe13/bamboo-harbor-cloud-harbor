@@ -42,6 +42,8 @@ export type LearningSubmissionDraft = {
   domain: LearningDomain;
   creatorHandle?: string | null;
   captionText?: string | null;
+  /** Unknown is treated as containing a person until reviewed. */
+  contentContainsPeople: boolean | null;
   permission: LearningPermission;
 };
 
@@ -95,8 +97,8 @@ export function assessLearningPermission(
 
   const basePermission = reasons.length === 0;
   const canStore = basePermission && permission.allowsStorage;
-  const canAnalyse = canStore && permission.allowsAiAnalysis;
   const personPermission = !options.contentContainsPeople || permission.allowsPersonImagery === true;
+  const canAnalyse = canStore && permission.allowsAiAnalysis && personPermission;
   const trainingScope =
     permission.agreementScope === "ai-training" &&
     permission.commercialTraining === true &&
@@ -124,7 +126,7 @@ export function validateLearningSubmission(
     normalisedUrl = checked.url;
   }
   const admission = assessLearningPermission(draft.permission, {
-    contentContainsPeople: draft.permission.allowsPersonImagery !== false,
+    contentContainsPeople: draft.contentContainsPeople !== false,
   });
   if (!admission.canStore || !admission.canAnalyse) {
     return { ok: false, reason: admission.reasons.join(" ") || "Storage and AI-analysis permissions are required." };
