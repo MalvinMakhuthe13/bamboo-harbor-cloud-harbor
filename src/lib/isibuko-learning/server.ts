@@ -17,8 +17,8 @@ const permissionSchema = z.object({
   allowsKnowledgeRetention: z.boolean(),
   allowsTraining: z.boolean(),
   allowsPersonImagery: z.boolean().nullable(),
-  expiresAt: z.string().nullable().optional(),
-  revokedAt: z.string().nullable().optional(),
+  expiresAt: z.string().datetime().nullable().optional(),
+  revokedAt: z.string().datetime().nullable().optional(),
 });
 
 const submissionSchema = z.object({
