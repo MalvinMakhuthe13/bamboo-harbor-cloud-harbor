@@ -207,6 +207,7 @@ export async function extractLearningFromMedia(input: {
       signal: controller.signal,
       body: JSON.stringify({
         model: modelId,
+        store: false,
         input: [
           { type: "text", text: prompt },
           mediaContent,
