@@ -1,4 +1,4 @@
-import { env } from "../env.server";
+import { env } from "../env.server.ts";
 import type { LearningDomain } from "./contracts";
 
 export const LEARNING_EXTRACTION_PROMPT_VERSION = "isibuko-visual-learning-v1";
