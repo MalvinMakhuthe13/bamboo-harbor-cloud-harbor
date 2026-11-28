@@ -142,7 +142,7 @@ const responseSchema = {
   required: ["summary", "detectedDomain", "attributes", "visibleSteps", "confidence", "uncertaintyNotes", "tags"],
 };
 
-export async function extractLearningFromImage(input: {
+export async function extractLearningFromMedia(input: {
   bytes: Uint8Array;
   mimeType: string;
   domainHint: LearningDomain;
@@ -151,8 +151,8 @@ export async function extractLearningFromImage(input: {
 }): Promise<{ extraction: LearningVisualExtraction; providerId: "google-gemini"; modelId: string; promptVersion: string }> {
   const apiKey = env("GEMINI_API_KEY") ?? env("GOOGLE_API_KEY");
   if (!apiKey) throw new LearningProviderError("Gemini is not configured on the server.", "NOT_CONFIGURED");
-  if (!["image/jpeg", "image/png", "image/webp"].includes(input.mimeType)) {
-    throw new LearningProviderError("Only JPEG, PNG and WebP images are currently supported.", "INVALID_MEDIA");
+  if (!["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"].includes(input.mimeType)) {
+    throw new LearningProviderError("Only JPEG, PNG, WebP, MP4 and WebM media are currently supported.", "INVALID_MEDIA");
   }
   if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength < 1 || input.bytes.byteLength > 10 * 1024 * 1024) {
     throw new LearningProviderError("The image must be between 1 byte and 10 MB.", "INVALID_MEDIA");
@@ -161,7 +161,7 @@ export async function extractLearningFromImage(input: {
   const modelId = env("ISIBUKO_LEARNING_GEMINI_MODEL") ?? "gemini-3.8-flash";
   const caption = cleanText(input.caption, 1200);
   const prompt = [
-    "You are ISIBUKO's visual learning analyst for African hair, hairstyles, wigs, braiding, beauty, fashion and garments.",
+    "You are ISIBUKO's visual learning analyst for African hair, hairstyles, wigs, braiding, beauty, fashion and garments. For video, describe temporal changes and list only steps that are visibly demonstrated.",
     "Describe only details directly visible in the supplied image. Do not infer identity, ethnicity, race, age, health, personality or other sensitive traits.",
     "Do not claim exact fibre, hair composition, fabric composition, dimensions, product authenticity or technique when the image does not establish it.",
     "For hair, distinguish visible curl/coil pattern from a definitive hair-type label; use uncertaintyNotes when lighting, styling or image quality makes this uncertain.",
