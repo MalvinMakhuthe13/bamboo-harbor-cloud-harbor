@@ -70,6 +70,16 @@ test("blocks revoked and expired permissions", () => {
     { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
   );
   assert.equal(malformedRevocation.canStore, false);
+  const emptyExpiry = assessLearningPermission(
+    { ...permission, expiresAt: "" },
+    { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  const emptyRevocation = assessLearningPermission(
+    { ...permission, revokedAt: "" },
+    { contentContainsPeople: true, now: new Date("2026-11-28T00:00:00Z") },
+  );
+  assert.equal(emptyExpiry.canAnalyse, false);
+  assert.equal(emptyRevocation.canStore, false);
 });
 
 test("requires explicit permissions before a link submission is accepted", () => {
