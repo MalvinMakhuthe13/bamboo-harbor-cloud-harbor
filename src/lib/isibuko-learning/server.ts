@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { validateLearningSubmission } from "./contracts";
+import { validateLearningSubmission, type LearningDomain } from "./contracts";
+import { extractLearningFromImage } from "./gemini.server";
 
 const permissionSchema = z.object({
   rightsBasis: z.enum(["isibuko-owned", "commercially-licensed"]).nullable(),
@@ -101,4 +102,111 @@ export const listLearningSubmissions = createServerFn({ method: "GET" })
         "order by submitted_at desc limit 100",
       [context.userId],
     );
+  });
+
+
+const imageAnalysisSchema = z.object({
+  submissionId: z.string().uuid(),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  imageBase64: z.string().min(4).max(14 * 1024 * 1024),
+  domainHint: z.enum(["hair", "hairstyle", "braiding", "wig", "garment", "fashion", "fabric", "accessory", "beauty", "styling", "unclassified"]),
+  caption: z.string().max(1200).nullable().optional(),
+});
+
+export const analyseLearningImage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator((input: unknown) => imageAnalysisSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const sql = await getSql();
+    const records = await sql.query<{
+      domain: LearningDomain;
+      rights_basis: string | null;
+      rights_holder: string;
+      agreement_reference: string;
+      consent_id: string;
+      allows_storage: boolean;
+      allows_ai_analysis: boolean;
+      allows_person_imagery: boolean | null;
+      expires_at: string | null;
+      revoked_at: string | null;
+      status: string;
+    }>(
+      "select s.domain, s.status, p.rights_basis, p.rights_holder, p.agreement_reference, " +
+        "p.consent_id, p.allows_storage, p.allows_ai_analysis, p.allows_person_imagery, " +
+        "p.expires_at, p.revoked_at " +
+        "from isibuko_learning_submissions s " +
+        "join isibuko_learning_permissions p on p.submission_id = s.id and p.user_id = s.user_id " +
+        "where s.id = $1 and s.user_id = $2 and s.status not in ('deleted','rejected') limit 1",
+      [data.submissionId, context.userId],
+    );
+    const record = records[0];
+    if (!record) throw new Error("Learning submission was not found for this account.");
+    if (!record.rights_basis || !record.rights_holder.trim() || !record.agreement_reference.trim() || !record.consent_id.trim()) {
+      throw new Error("The rights-holder and permission record is incomplete.");
+    }
+    if (!record.allows_storage || !record.allows_ai_analysis) {
+      throw new Error("Explicit media-storage and AI-analysis permission are required.");
+    }
+    if (record.allows_person_imagery !== true) {
+      throw new Error("Explicit permission to process images containing people is required. This check is intentionally conservative.");
+    }
+    if (record.revoked_at) throw new Error("Permission has been revoked.");
+    if (record.expires_at && Date.parse(record.expires_at) <= Date.now()) {
+      throw new Error("The recorded permission has expired.");
+    }
+
+    const base64 = data.imageBase64.replace(/\s/g, "");
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 !== 0) {
+      throw new Error("The uploaded image encoding is invalid.");
+    }
+    const bytes = Buffer.from(base64, "base64");
+    if (bytes.length < 1 || bytes.length > 10 * 1024 * 1024 || bytes.toString("base64") !== base64) {
+      throw new Error("The image must be valid and no larger than 10 MB.");
+    }
+
+    const result = await extractLearningFromImage({
+      bytes: new Uint8Array(bytes),
+      mimeType: data.mimeType,
+      domainHint: data.domainHint,
+      caption: data.caption,
+    });
+
+    const inserted = await sql.query<{ id: string; created_at: string }>(
+      "with extraction as (" +
+        " insert into isibuko_learning_extractions " +
+        " (user_id, submission_id, provider_id, model_id, prompt_version, output, confidence, validation_status) " +
+        " select $1, s.id, $3, $4, $5, $6::jsonb, $7, 'needs_review' " +
+        " from isibuko_learning_submissions s " +
+        " join isibuko_learning_permissions p on p.submission_id = s.id and p.user_id = s.user_id " +
+        " where s.id = $2 and s.user_id = $1 and s.status not in ('deleted','rejected') " +
+        " and p.allows_ai_analysis = true and p.allows_storage = true and p.allows_person_imagery = true " +
+        " and p.revoked_at is null and (p.expires_at is null or p.expires_at > now()) " +
+        " returning id, created_at, submission_id" +
+        "), updated as (" +
+        " update isibuko_learning_submissions s set status = 'needs_review', updated_at = now() " +
+        " from extraction e where s.id = e.submission_id and s.user_id = $1 returning s.id" +
+        ") select e.id, e.created_at from extraction e join updated u on true",
+      [
+        context.userId,
+        data.submissionId,
+        result.providerId,
+        result.modelId,
+        result.promptVersion,
+        JSON.stringify(result.extraction),
+        result.extraction.confidence,
+      ],
+    );
+    if (!inserted[0]) {
+      throw new Error("The submission permissions changed during analysis. No extraction was saved.");
+    }
+    return {
+      extractionId: inserted[0].id,
+      createdAt: inserted[0].created_at,
+      providerId: result.providerId,
+      modelId: result.modelId,
+      promptVersion: result.promptVersion,
+      extraction: result.extraction,
+      trainingStatus: "not_admitted" as const,
+      reviewStatus: "needs_review" as const,
+    };
   });
