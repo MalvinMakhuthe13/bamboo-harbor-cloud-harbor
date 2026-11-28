@@ -1,0 +1,133 @@
+export type LearningChannel =
+  | "instagram_account"
+  | "instagram_link"
+  | "manual_upload"
+  | "creator_submission"
+  | "discovery";
+
+export type LearningMediaKind = "image" | "carousel" | "video" | "reel" | "unknown";
+
+export type LearningDomain =
+  | "hair"
+  | "hairstyle"
+  | "braiding"
+  | "wig"
+  | "garment"
+  | "fashion"
+  | "fabric"
+  | "accessory"
+  | "beauty"
+  | "styling"
+  | "unclassified";
+
+export type LearningPermission = {
+  rightsBasis: "isibuko-owned" | "commercially-licensed" | null;
+  rightsHolder: string;
+  agreementReference: string;
+  agreementScope: "ai-training" | "product-use" | null;
+  commercialTraining: boolean;
+  consentId: string;
+  allowsStorage: boolean;
+  allowsAiAnalysis: boolean;
+  allowsTraining: boolean;
+  allowsPersonImagery: boolean | null;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+};
+
+export type LearningSubmissionDraft = {
+  channel: LearningChannel;
+  contentUrl?: string | null;
+  mediaKind: LearningMediaKind;
+  domain: LearningDomain;
+  creatorHandle?: string | null;
+  captionText?: string | null;
+  permission: LearningPermission;
+};
+
+export type LearningAdmission = {
+  canStore: boolean;
+  canAnalyse: boolean;
+  canTrain: boolean;
+  reasons: string[];
+};
+
+const INSTAGRAM_HOSTS = new Set([
+  "instagram.com",
+  "www.instagram.com",
+  "m.instagram.com",
+]);
+
+export function validateInstagramUrl(raw: string): { ok: true; url: string } | { ok: false; reason: string } {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return { ok: false, reason: "Enter a valid Instagram post, Reel or account URL." };
+  }
+  if (url.protocol !== "https:" || !INSTAGRAM_HOSTS.has(url.hostname.toLowerCase())) {
+    return { ok: false, reason: "Only HTTPS links on instagram.com are accepted." };
+  }
+  if (url.username || url.password || url.port) {
+    return { ok: false, reason: "The Instagram URL must not contain credentials or a custom port." };
+  }
+  url.hash = "";
+  return { ok: true, url: url.toString() };
+}
+
+export function assessLearningPermission(
+  permission: LearningPermission,
+  options: { contentContainsPeople: boolean; now?: Date },
+): LearningAdmission {
+  const reasons: string[] = [];
+  const now = options.now ?? new Date();
+  const expiry = permission.expiresAt ? Date.parse(permission.expiresAt) : null;
+  const revoked = permission.revokedAt ? Date.parse(permission.revokedAt) : null;
+  const validExpiry = expiry === null || (Number.isFinite(expiry) && expiry > now.getTime());
+  const isRevoked = revoked !== null && Number.isFinite(revoked) && revoked <= now.getTime();
+
+  if (!permission.rightsBasis) reasons.push("Ownership or a commercial licence has not been recorded.");
+  if (!permission.rightsHolder.trim()) reasons.push("The rights holder is missing.");
+  if (!permission.agreementReference.trim()) reasons.push("A licence or permission reference is missing.");
+  if (!permission.consentId.trim()) reasons.push("A consent or permission record is missing.");
+  if (!validExpiry) reasons.push("The permission has expired or has an invalid expiry date.");
+  if (isRevoked) reasons.push("Permission has been revoked.");
+
+  const basePermission = reasons.length === 0;
+  const canStore = basePermission && permission.allowsStorage;
+  const canAnalyse = canStore && permission.allowsAiAnalysis;
+  const personPermission = !options.contentContainsPeople || permission.allowsPersonImagery === true;
+  const trainingScope =
+    permission.agreementScope === "ai-training" &&
+    permission.commercialTraining === true &&
+    permission.allowsTraining === true &&
+    personPermission;
+  const canTrain = canAnalyse && trainingScope;
+
+  if (!permission.allowsStorage) reasons.push("Storage permission is not granted.");
+  if (permission.allowsStorage && !permission.allowsAiAnalysis) reasons.push("AI analysis permission is not granted.");
+  if (permission.allowsTraining && !trainingScope) reasons.push("The agreement does not explicitly permit commercial AI training and required person-imagery use.");
+  if (options.contentContainsPeople && permission.allowsPersonImagery !== true) {
+    reasons.push("The content contains a person but person-imagery permission is not granted.");
+  }
+  return { canStore, canAnalyse, canTrain, reasons };
+}
+
+export function validateLearningSubmission(
+  draft: LearningSubmissionDraft,
+): { ok: true; admission: LearningAdmission; normalisedUrl: string | null } | { ok: false; reason: string } {
+  let normalisedUrl: string | null = null;
+  if (draft.channel === "instagram_link" || draft.channel === "instagram_account" || draft.channel === "discovery") {
+    if (!draft.contentUrl) return { ok: false, reason: "An Instagram URL is required for this source." };
+    const checked = validateInstagramUrl(draft.contentUrl);
+    if (!checked.ok) return checked;
+    normalisedUrl = checked.url;
+  }
+  const admission = assessLearningPermission(draft.permission, {
+    contentContainsPeople: draft.permission.allowsPersonImagery !== false,
+  });
+  if (!admission.canStore || !admission.canAnalyse) {
+    return { ok: false, reason: admission.reasons.join(" ") || "Storage and AI-analysis permissions are required." };
+  }
+  return { ok: true, admission, normalisedUrl };
+}
