@@ -105,28 +105,30 @@ export function parseGeminiLearningOutput(value: unknown): LearningVisualExtract
 }
 
 const responseSchema = {
-  type: "OBJECT",
+  type: "object",
+  additionalProperties: false,
   properties: {
-    summary: { type: "STRING" },
-    detectedDomain: { type: "STRING", enum: [...domains] },
+    summary: { type: "string" },
+    detectedDomain: { type: "string", enum: [...domains] },
     attributes: {
-      type: "OBJECT",
+      type: "object",
+      additionalProperties: false,
       properties: {
-        hairTexture: { type: "STRING" },
-        hairstyle: { type: "STRING" },
-        braidTechnique: { type: "STRING" },
-        wigConstruction: { type: "STRING" },
-        hairColour: { type: "STRING" },
-        hairLength: { type: "STRING" },
-        hairVolume: { type: "STRING" },
-        parting: { type: "STRING" },
-        hairline: { type: "STRING" },
-        garmentCategory: { type: "STRING" },
-        garmentSilhouette: { type: "STRING" },
-        fabricAppearance: { type: "STRING" },
-        fabricPattern: { type: "STRING" },
-        visibleColours: { type: "ARRAY", items: { type: "STRING" } },
-        stylingDetails: { type: "ARRAY", items: { type: "STRING" } },
+        hairTexture: { type: "string" },
+        hairstyle: { type: "string" },
+        braidTechnique: { type: "string" },
+        wigConstruction: { type: "string" },
+        hairColour: { type: "string" },
+        hairLength: { type: "string" },
+        hairVolume: { type: "string" },
+        parting: { type: "string" },
+        hairline: { type: "string" },
+        garmentCategory: { type: "string" },
+        garmentSilhouette: { type: "string" },
+        fabricAppearance: { type: "string" },
+        fabricPattern: { type: "string" },
+        visibleColours: { type: "array", items: { type: "string" } },
+        stylingDetails: { type: "array", items: { type: "string" } },
       },
       required: [
         "hairTexture", "hairstyle", "braidTechnique", "wigConstruction", "hairColour",
@@ -134,10 +136,10 @@ const responseSchema = {
         "garmentSilhouette", "fabricAppearance", "fabricPattern", "visibleColours", "stylingDetails",
       ],
     },
-    visibleSteps: { type: "ARRAY", items: { type: "STRING" } },
-    confidence: { type: "NUMBER" },
-    uncertaintyNotes: { type: "ARRAY", items: { type: "STRING" } },
-    tags: { type: "ARRAY", items: { type: "STRING" } },
+    visibleSteps: { type: "array", items: { type: "string" } },
+    confidence: { type: "number", minimum: 0, maximum: 1 },
+    uncertaintyNotes: { type: "array", items: { type: "string" } },
+    tags: { type: "array", items: { type: "string" } },
   },
   required: ["summary", "detectedDomain", "attributes", "visibleSteps", "confidence", "uncertaintyNotes", "tags"],
 };
@@ -187,40 +189,49 @@ export async function extractLearningFromMedia(input: {
   ].filter(Boolean).join("\n");
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 45_000);
+  const timeout = setTimeout(() => controller.abort(), input.mimeType.startsWith("video/") ? 90_000 : 45_000);
   const abort = () => controller.abort(input.signal?.reason);
   input.signal?.addEventListener("abort", abort, { once: true });
   try {
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelId) + ":generateContent",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [{
-            role: "user",
-            parts: [
-              { text: prompt },
-              { inlineData: { mimeType: input.mimeType, data: Buffer.from(input.bytes).toString("base64") }, ...(input.mimeType.startsWith("video/") ? { mediaProcessing: "AGENTIC" } : {}) },
-            ],
-          }],
-          generationConfig: {
-            temperature: 0.15,
-            responseMimeType: "application/json",
-            responseSchema,
-          },
-        }),
+    const isVideo = input.mimeType.startsWith("video/");
+    const mediaContent = isVideo
+      ? { type: "video", data: Buffer.from(input.bytes).toString("base64"), mime_type: input.mimeType, processing: "static" }
+      : { type: "image", data: Buffer.from(input.bytes).toString("base64"), mime_type: input.mimeType };
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": apiKey,
+        "Api-Revision": "2026-05-20",
       },
-    );
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: modelId,
+        input: [
+          { type: "text", text: prompt },
+          mediaContent,
+        ],
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: responseSchema,
+        },
+      }),
+    });
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 1200);
       throw new LearningProviderError("Gemini request failed (" + response.status + "): " + detail, "PROVIDER_FAILED");
     }
     const payload = await response.json() as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      output_text?: string;
+      steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
     };
-    const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim();
+    const text = payload.output_text?.trim() ||
+      payload.steps?.filter((step) => step.type === "model_output")
+        .flatMap((step) => step.content ?? [])
+        .filter((part) => part.type === "text")
+        .map((part) => part.text ?? "")
+        .join("").trim();
     if (!text) throw new LearningProviderError("Gemini returned no structured visual analysis.", "INVALID_OUTPUT");
     return {
       extraction: parseGeminiLearningOutput(text),
