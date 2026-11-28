@@ -1,9 +1,12 @@
 export type LearningChannel =
   | "instagram_account"
   | "instagram_link"
+  | "source_link"
   | "manual_upload"
   | "creator_submission"
   | "discovery";
+
+export type LearningSourcePlatform = "instagram" | "youtube" | "facebook" | "tiktok" | "pinterest" | "website" | "other";
 
 export type LearningMediaKind = "image" | "carousel" | "video" | "reel" | "unknown";
 
@@ -38,6 +41,7 @@ export type LearningPermission = {
 
 export type LearningSubmissionDraft = {
   channel: LearningChannel;
+  sourcePlatform?: LearningSourcePlatform;
   contentUrl?: string | null;
   mediaKind: LearningMediaKind;
   domain: LearningDomain;
@@ -56,27 +60,42 @@ export type LearningAdmission = {
   reasons: string[];
 };
 
-const INSTAGRAM_HOSTS = new Set([
-  "instagram.com",
-  "www.instagram.com",
-  "m.instagram.com",
-]);
+const SOURCE_HOSTS: Record<LearningSourcePlatform, Set<string>> = {
+  instagram: new Set(["instagram.com", "www.instagram.com", "m.instagram.com"]),
+  youtube: new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"]),
+  facebook: new Set(["facebook.com", "www.facebook.com", "m.facebook.com", "fb.watch", "www.fb.watch"]),
+  tiktok: new Set(["tiktok.com", "www.tiktok.com", "m.tiktok.com"]),
+  pinterest: new Set(["pinterest.com", "www.pinterest.com", "pin.it"]),
+  website: new Set(),
+  other: new Set(),
+};
 
-export function validateInstagramUrl(raw: string): { ok: true; url: string } | { ok: false; reason: string } {
+export function validateLearningSourceUrl(
+  raw: string,
+  platform: LearningSourcePlatform,
+): { ok: true; url: string } | { ok: false; reason: string } {
   let url: URL;
   try {
     url = new URL(raw.trim());
   } catch {
-    return { ok: false, reason: "Enter a valid Instagram post, Reel or account URL." };
+    return { ok: false, reason: "Enter a valid source URL." };
   }
-  if (url.protocol !== "https:" || !INSTAGRAM_HOSTS.has(url.hostname.toLowerCase())) {
-    return { ok: false, reason: "Only HTTPS links on instagram.com are accepted." };
+  if (url.protocol !== "https:" || url.username || url.password || url.port) {
+    return { ok: false, reason: "Only secure HTTPS links without credentials or custom ports are accepted." };
   }
-  if (url.username || url.password || url.port) {
-    return { ok: false, reason: "The Instagram URL must not contain credentials or a custom port." };
+  const host = url.hostname.toLowerCase();
+  if (platform === "website") {
+    if (!host.includes(".") || host === "localhost") return { ok: false, reason: "Enter a public website URL." };
+  } else if (platform === "other" || !SOURCE_HOSTS[platform].has(host)) {
+    return { ok: false, reason: "The URL host does not match the selected learning source." };
   }
   url.hash = "";
   return { ok: true, url: url.toString() };
+}
+
+/** Backwards-compatible Instagram URL validator for existing tests and callers. */
+export function validateInstagramUrl(raw: string): { ok: true; url: string } | { ok: false; reason: string } {
+  return validateLearningSourceUrl(raw, "instagram");
 }
 
 export function assessLearningPermission(
@@ -128,9 +147,10 @@ export function validateLearningSubmission(
   draft: LearningSubmissionDraft,
 ): { ok: true; admission: LearningAdmission; normalisedUrl: string | null } | { ok: false; reason: string } {
   let normalisedUrl: string | null = null;
-  if (draft.channel === "instagram_link" || draft.channel === "instagram_account" || draft.channel === "discovery") {
-    if (!draft.contentUrl) return { ok: false, reason: "An Instagram URL is required for this source." };
-    const checked = validateInstagramUrl(draft.contentUrl);
+  if (draft.channel === "source_link" || draft.channel === "instagram_link" || draft.channel === "instagram_account" || draft.channel === "discovery") {
+    if (!draft.contentUrl) return { ok: false, reason: "A source URL is required." };
+    const platform = draft.sourcePlatform ?? "instagram";
+    const checked = validateLearningSourceUrl(draft.contentUrl, platform);
     if (!checked.ok) return checked;
     normalisedUrl = checked.url;
   }
