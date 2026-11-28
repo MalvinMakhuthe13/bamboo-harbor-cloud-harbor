@@ -45,6 +45,7 @@ function LearningPage() {
   const [commercialTraining, setCommercialTraining] = useState(false);
   const [allowsStorage, setAllowsStorage] = useState(false);
   const [allowsAiAnalysis, setAllowsAiAnalysis] = useState(false);
+  const [allowsKnowledgeRetention, setAllowsKnowledgeRetention] = useState(false);
   const [containsPeople, setContainsPeople] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -76,6 +77,7 @@ function LearningPage() {
             consentId,
             allowsStorage,
             allowsAiAnalysis,
+            allowsKnowledgeRetention,
             allowsTraining,
             allowsPersonImagery,
           },
@@ -196,6 +198,7 @@ function LearningPage() {
               <label className="flex gap-2"><input type="checkbox" checked={allowsPersonImagery} onChange={(e) => setAllowsPersonImagery(e.target.checked)} /> Permission includes processing images of those people</label>
               <label className="flex gap-2"><input type="checkbox" checked={allowsStorage} onChange={(e) => setAllowsStorage(e.target.checked)} /> Permission to store the source media</label>
               <label className="flex gap-2"><input type="checkbox" checked={allowsAiAnalysis} onChange={(e) => setAllowsAiAnalysis(e.target.checked)} /> Permission to analyse the media with AI</label>
+              <label className="flex gap-2"><input type="checkbox" checked={allowsKnowledgeRetention} onChange={(e) => setAllowsKnowledgeRetention(e.target.checked)} /> Permission to retain extracted knowledge and annotations</label>
               <label className="flex gap-2"><input type="checkbox" checked={allowsTraining} onChange={(e) => setAllowsTraining(e.target.checked)} /> Explicit permission for AI model training</label>
               <label className="flex gap-2"><input type="checkbox" checked={commercialTraining} onChange={(e) => setCommercialTraining(e.target.checked)} /> Explicit permission for commercial AI training</label>
             </div>
