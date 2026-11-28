@@ -45,6 +45,7 @@ function LearningPage() {
   const [mediaKind, setMediaKind] = useState<"image" | "carousel" | "video" | "reel" | "unknown">("reel");
   const [domain, setDomain] = useState<(typeof domains)[number][0]>("hairstyle");
   const [creatorHandle, setCreatorHandle] = useState("");
+  const [captionText, setCaptionText] = useState("");
   const [rightsHolder, setRightsHolder] = useState("");
   const [agreementReference, setAgreementReference] = useState("");
   const [consentId, setConsentId] = useState("");
@@ -93,7 +94,7 @@ function LearningPage() {
           mediaKind,
           domain,
           creatorHandle: creatorHandle || null,
-          captionText: null,
+          captionText: captionText || null,
           contentContainsPeople: containsPeople,
           permission: {
             rightsBasis,
@@ -111,6 +112,7 @@ function LearningPage() {
         },
       });
       setUrl("");
+      setCaptionText("");
       if (imageFile) {
         const bytes = new Uint8Array(await imageFile.arrayBuffer());
         let binary = "";
@@ -123,7 +125,7 @@ function LearningPage() {
             mimeType: imageFile.type as "image/jpeg" | "image/png" | "image/webp" | "video/mp4" | "video/webm",
             mediaBase64: btoa(binary),
             domainHint: domain,
-            caption: null,
+            caption: captionText || null,
           },
         });
         setAnalysis(result);
@@ -176,6 +178,12 @@ function LearningPage() {
           <label className="block text-sm">Creator handle (optional)
             <input value={creatorHandle} onChange={(event) => setCreatorHandle(event.target.value)}
               placeholder="@creator" className="mt-2 min-h-11 w-full rounded-xl border border-line/40 bg-transparent px-3" />
+          </label>
+          <label className="block text-sm">Creator caption or your learning notes (optional)
+            <textarea value={captionText} onChange={(event) => setCaptionText(event.target.value)}
+              rows={3} maxLength={5000}
+              placeholder="Paste the public caption or describe the technique demonstrated. ISIBUKO treats this as unverified context."
+              className="mt-2 w-full rounded-xl border border-line/40 bg-transparent px-3 py-2" />
           </label>
           <label className="block text-sm">Optional authorised reference image or short video
             <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
