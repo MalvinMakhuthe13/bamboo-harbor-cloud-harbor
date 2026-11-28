@@ -113,3 +113,22 @@ Next integration gates:
 - TikTok's supported developer APIs and creator-authorised export workflows.
 - Pinterest APIs only where the account, content and use case are eligible.
 - A generic website adapter that fetches only explicitly permitted pages, respects robots/terms, blocks private-network targets and never treats a page's visibility as a licence.
+
+
+## Verified platform API design notes (November 2026)
+
+These are adapter constraints, not blanket permissions to ingest content:
+
+- **YouTube:** The Data API can list caption tracks, but retrieving caption text uses `captions.download` and requires OAuth. Google's documentation states that the authenticated user must have permission to edit the video. Therefore, do not assume that a public YouTube URL lets ISIBUKO download its transcript. Prefer creator OAuth for the channel owner, creator-provided transcript files, or licensed transcript feeds.
+- **Facebook / Instagram:** Meta's Graph API is permission- and asset-scoped. The Page Videos reference currently documents reading restrictions for that edge; do not build a generic public video downloader. Use the supported endpoints and scopes actually available to the connected Page/Instagram professional account, or use creator-supplied media.
+- **TikTok:** The Display API's `video.list` scope returns an authorised user's public video metadata. It is not a general-purpose media download or transcript API. For visual learning, require creator-provided media or a separately authorised content route.
+- **Pinterest:** The Pins API's list/get endpoints are scoped to Pins owned by the OAuth token's user account or assets shared with that account. Do not assume arbitrary public Pin media is available for model training.
+
+Official references:
+- YouTube captions: https://developers.google.com/youtube/data/guides/implementation/captions
+- YouTube captions download: https://developers.google.com/youtube/data/reference/rest/v3/captions/download
+- Meta Page Videos: https://developers.facebook.com/docs/graph-api/reference/page/videos
+- TikTok Display API: https://developers.tiktok.com/docs/en/display-api-overview
+- Pinterest List Pins: https://developers.pinterest.com/docs/api/v5/pins-list/
+
+Product implication: build a **creator-authorised import** workflow first. A platform connection may discover or display metadata, but only media/transcripts that the API and licence actually allow should enter Gemini analysis or the learning corpus.
