@@ -1,0 +1,10 @@
+{
+  "id": "appearance-seg",
+  "task": "segmentation",
+  "about": "Every pixel of a person photo: background, hair, face skin, body skin, clothes, accessories. ISIBUKO's own replacement for the third-party segmenter used live today.",
+  "classes": ["background", "hair", "face-skin", "body-skin", "clothes", "accessory"],
+  "size": 128,
+  "min_samples": 400,
+  "groups": ["hair_texture", "hair_length", "lighting", "device", "skin_tone_annotated"],
+  "replaces": "MediaPipe selfie_multiclass (third-party adapter)"
+}

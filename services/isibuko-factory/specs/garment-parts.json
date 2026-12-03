@@ -1,0 +1,9 @@
+{
+  "id": "garment-parts",
+  "task": "segmentation",
+  "about": "Parts of a garment in a product or worn photo, for fitting and sleeve skinning.",
+  "classes": ["background", "body", "sleeve", "collar", "hem"],
+  "size": 128,
+  "min_samples": 300,
+  "groups": ["category", "photo_type", "lighting"]
+}

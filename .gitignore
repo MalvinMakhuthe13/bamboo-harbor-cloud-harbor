@@ -27,3 +27,7 @@ kaggle/secrets.env
 
 # Upstream checkouts stay outside this repository.
 third_party/
+# ISIBUKO local data (never in git): factory homes, connector intake, tokens
+factory-home/
+services/isibuko-connect/intake/
+.isibuko-connect/

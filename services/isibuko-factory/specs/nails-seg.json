@@ -1,0 +1,9 @@
+{
+  "id": "nails-seg",
+  "task": "segmentation",
+  "about": "Fingernails, skin and background in hand photos, for nail try-on.",
+  "classes": ["background", "skin", "nail"],
+  "size": 128,
+  "min_samples": 300,
+  "groups": ["nail_length", "lighting", "device"]
+}
