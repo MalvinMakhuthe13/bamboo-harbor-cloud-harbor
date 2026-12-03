@@ -294,7 +294,7 @@ class Observer:
             f"Research question: {question}\n"
             f"Known domains: {', '.join(domains)}. If the content is about a visual field not in that list, name it as a new domain.\n"
             f"Title: {s.title}\nCreator: {s.creator}\nText: {s.text[:2000]}\n"
-            "Return JSON: summary (2 sentences), techniques (list of short how-it-is-done statements), visual_facts (list of observable "
+            "Return JSON: summary (2 sentences), steps (for videos: list of 'mm:ss what happens' for the key moments of the demonstration or transformation), techniques (list of short how-it-is-done statements), visual_facts (list of observable "
             "properties: shapes, materials, motion, lighting), domains (list), new_domain (string or empty), claims (list of checkable claims), "
             "open_questions (up to 3 search queries), data_ideas (what photos/videos ISIBUKO would need to learn this, with consent), relevance (0-1)."
         )
@@ -314,6 +314,7 @@ class Observer:
             "type": "object",
             "properties": {
                 "summary": {"type": "string"},
+                "steps": {"type": "array", "items": {"type": "string"}},
                 "techniques": {"type": "array", "items": {"type": "string"}},
                 "visual_facts": {"type": "array", "items": {"type": "string"}},
                 "domains": {"type": "array", "items": {"type": "string"}},

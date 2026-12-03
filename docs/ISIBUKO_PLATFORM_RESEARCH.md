@@ -54,3 +54,18 @@ secrets are set. It can also run on your workstation: `python services/isibuko-r
 
    Meta lists brand hashtag campaigns, public sentiment and contest entries as the approved uses, so approval for research is not guaranteed.
 3. **TikTok:** nothing works platform-wide until TikTok offers commercial access. If you partner with a university in an eligible region, the Research API becomes possible for *their* non-commercial research only.
+
+## Autonomous visual observation (services/isibuko-research/observe.py)
+
+| Platform | Automated app/website browsing | What ISIBUKO uses instead | Status |
+|---|---|---|---|
+| YouTube | Not permitted without YouTube's written permission | Data API search, most-popular charts (How-to & Style, ZA), creator uploads; Gemini watches the full public video by URL (picture + sound, timestamped steps), no download | Built; logic tested with simulated responses; **not run live** (needs YOUTUBE_API_KEY + GEMINI_API_KEY) |
+| Instagram | Not permitted | Hashtag media + Business Discovery after Meta App Review; shared links via Meta oEmbed (META_APP_TOKEN) | Built; not live (needs Meta app + review) |
+| Facebook | Not permitted (Meta Terms 3.2.3, logged in or not) | Public Pages after Page Public Content Access; shared links via oEmbed | Built; not live |
+| TikTok | Not permitted without written approval | No commercial feed; shared/linked videos via public oEmbed | Built; oEmbed host unreachable from the cloud workspace, untested live |
+
+Session loop: seed (share inbox → own open questions → creators it chose to follow → stalest capability gaps → trending) → discover → score relevance + novelty (scrolls past irrelevant items) → watch → understand (summary, timestamped steps, techniques, visual facts, open questions) → link to earlier findings (TF-IDF) → compare techniques with `capabilities_now.json` → gaps become experiment proposals (`factory_proposals.json`, need human approval + authorised data) → queue its own next questions/creators for the next session.
+
+Six stages are counted per item and per session: discovered, viewed, analysed, knowledge retained, dataset-authorised, training-authorised. Platform content never reaches 5–6 automatically; no platform media is stored.
+
+First real session (2026-12-03, cloud workspace, no keys): 1 discovered (a shared YouTube link), 0 viewed. The report states the reason: no YOUTUBE_API_KEY / GEMINI_API_KEY; TikTok oEmbed unreachable from this workspace.

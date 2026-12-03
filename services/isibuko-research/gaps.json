@@ -6,7 +6,11 @@
       "domain": "hair",
       "priority": 5,
       "question": "Accurate real-time hair segmentation for every texture (straight to tightly coiled, braids, locs) on phones",
-      "queries": ["real-time hair segmentation mobile", "hair matting curly coily", "hair segmentation dataset diverse textures"],
+      "queries": [
+        "real-time hair segmentation mobile",
+        "hair matting curly coily",
+        "hair segmentation dataset diverse textures"
+      ],
       "metric": "hair mask IoU and boundary F-score, reported separately per texture and lighting"
     },
     {
@@ -14,7 +18,11 @@
       "domain": "hair",
       "priority": 5,
       "question": "Identity-preserving hairstyle transfer from a reference photo, including long-to-short and short-to-long",
-      "queries": ["hairstyle transfer diffusion identity preserving", "bald converter hairstyle editing", "hair length editing image"],
+      "queries": [
+        "hairstyle transfer diffusion identity preserving",
+        "bald converter hairstyle editing",
+        "hair length editing image"
+      ],
       "metric": "face identity similarity (ArcFace-style), hairstyle similarity, human preference, per texture"
     },
     {
@@ -22,7 +30,10 @@
       "domain": "hair",
       "priority": 3,
       "question": "Plausible hair motion for 2D or 3D try-on at mobile frame rates",
-      "queries": ["real-time hair simulation mobile", "strand-based hair dynamics neural"],
+      "queries": [
+        "real-time hair simulation mobile",
+        "strand-based hair dynamics neural"
+      ],
       "metric": "temporal flicker and lag versus head motion on recorded clips"
     },
     {
@@ -30,7 +41,11 @@
       "domain": "outfit",
       "priority": 5,
       "question": "Photoreal garment try-on that keeps logos, prints and fit, with commercially usable weights",
-      "queries": ["virtual try-on diffusion", "garment warping virtual try-on", "mask-free virtual try-on"],
+      "queries": [
+        "virtual try-on diffusion",
+        "garment warping virtual try-on",
+        "mask-free virtual try-on"
+      ],
       "metric": "garment detail preservation (LPIPS on garment region), fit plausibility, identity, licence status"
     },
     {
@@ -38,7 +53,11 @@
       "domain": "outfit",
       "priority": 4,
       "question": "Streaming, temporally stable video try-on (causal, few-step)",
-      "queries": ["video virtual try-on temporal consistency", "streaming video diffusion real-time", "causal video diffusion distillation"],
+      "queries": [
+        "video virtual try-on temporal consistency",
+        "streaming video diffusion real-time",
+        "causal video diffusion distillation"
+      ],
       "metric": "frames per second on one GPU, flicker, garment drift"
     },
     {
@@ -46,7 +65,10 @@
       "domain": "outfit",
       "priority": 3,
       "question": "Cloth draping and fold transfer from a single photo or pose",
-      "queries": ["cloth draping neural mobile", "garment wrinkle transfer single image"],
+      "queries": [
+        "cloth draping neural mobile",
+        "garment wrinkle transfer single image"
+      ],
       "metric": "visual realism rating and pose-following error"
     },
     {
@@ -54,7 +76,10 @@
       "domain": "makeup",
       "priority": 3,
       "question": "Makeup transfer that keeps real skin tone and texture",
-      "queries": ["makeup transfer skin tone preserving", "virtual makeup try-on real-time"],
+      "queries": [
+        "makeup transfer skin tone preserving",
+        "virtual makeup try-on real-time"
+      ],
       "metric": "skin tone shift (ΔE) outside the made-up region, identity"
     },
     {
@@ -62,7 +87,10 @@
       "domain": "eyewear",
       "priority": 3,
       "question": "Glasses fitting with correct scale, occlusion and lens reflections",
-      "queries": ["virtual glasses try-on", "eyeglasses fitting face mesh scale"],
+      "queries": [
+        "virtual glasses try-on",
+        "eyeglasses fitting face mesh scale"
+      ],
       "metric": "frame width error in mm against measured faces"
     },
     {
@@ -70,7 +98,11 @@
       "domain": "nails",
       "priority": 3,
       "question": "Nail, ring and watch try-on: fingernail segmentation and hand tracking under occlusion",
-      "queries": ["fingernail segmentation real-time", "virtual ring try-on hand", "watch try-on wrist tracking"],
+      "queries": [
+        "fingernail segmentation real-time",
+        "virtual ring try-on hand",
+        "watch try-on wrist tracking"
+      ],
       "metric": "nail mask IoU, placement jitter in pixels"
     },
     {
@@ -78,7 +110,10 @@
       "domain": "footwear",
       "priority": 2,
       "question": "Shoe try-on: foot pose estimation and occlusion by trousers",
-      "queries": ["virtual shoe try-on foot pose", "foot keypoint estimation"],
+      "queries": [
+        "virtual shoe try-on foot pose",
+        "foot keypoint estimation"
+      ],
       "metric": "foot keypoint error, placement stability"
     },
     {
@@ -86,7 +121,11 @@
       "domain": "shared",
       "priority": 4,
       "question": "Matching inserted products to the scene's light, colour and shadows",
-      "queries": ["image harmonization real-time", "relighting portrait single image", "shadow generation object insertion"],
+      "queries": [
+        "image harmonization real-time",
+        "relighting portrait single image",
+        "shadow generation object insertion"
+      ],
       "metric": "harmonisation error on composites, human realism preference"
     },
     {
@@ -94,7 +133,11 @@
       "domain": "shared",
       "priority": 4,
       "question": "Stable face, body and hand tracking on low-end phones",
-      "queries": ["mobile pose estimation real-time", "face landmark tracking jitter", "3D human mesh from monocular video real-time"],
+      "queries": [
+        "mobile pose estimation real-time",
+        "face landmark tracking jitter",
+        "3D human mesh from monocular video real-time"
+      ],
       "metric": "landmark jitter and fps on a mid-range Android phone"
     },
     {
@@ -102,8 +145,45 @@
       "domain": "room",
       "priority": 2,
       "question": "Placing furniture, paint and textiles in a room photo at true scale",
-      "queries": ["single image room layout scale estimation", "virtual staging diffusion furniture"],
+      "queries": [
+        "single image room layout scale estimation",
+        "virtual staging diffusion furniture"
+      ],
       "metric": "size error in cm against measured rooms"
+    },
+    {
+      "id": "wig-hairline-realism",
+      "domain": "hair",
+      "priority": 4,
+      "question": "Natural-looking hairlines and edges for wigs, extensions and installs (lace, baby hairs, partings)",
+      "queries": [
+        "lace frontal hairline melt",
+        "baby hairs edges laid",
+        "wig install natural hairline"
+      ],
+      "metric": "blind realism rating of hairlines in live try-on, per skin tone and hair texture"
+    },
+    {
+      "id": "makeup-application",
+      "domain": "makeup",
+      "priority": 3,
+      "question": "How makeup looks are built up (base, contour, eyes, lips) and how they read on different skin tones",
+      "queries": [
+        "makeup tutorial step by step dark skin",
+        "soft glam makeup technique"
+      ],
+      "metric": "skin tone shift outside made-up regions and human realism preference"
+    },
+    {
+      "id": "nail-art-technique",
+      "domain": "nails",
+      "priority": 2,
+      "question": "Nail shapes, art techniques and finishes and how they catch light",
+      "queries": [
+        "chrome nails technique",
+        "gel nail art tutorial"
+      ],
+      "metric": "nail mask IoU and finish realism rating"
     }
   ]
 }

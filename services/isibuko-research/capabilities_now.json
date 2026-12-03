@@ -1,0 +1,13 @@
+{
+  "_about": "What ISIBUKO can reproduce today (from the code, not ambitions). The observation engine compares every technique it watches against this list; anything that doesn't match becomes a 'can't reproduce yet' gap and an experiment proposal. Update it when a capability ships.",
+  "capabilities": [
+    {"id": "wig-overlay-live", "can": "place a wig or hairstyle photo on a live face, follow the hairline, swing with head motion, hide own hair under it", "keywords": ["wig", "hairstyle", "hairline", "hair", "swing", "afro", "cover"]},
+    {"id": "hat-glasses-overlay", "can": "place hats and glasses on a live face at the right scale with occlusion and shadows", "keywords": ["hat", "cap", "glasses", "eyewear", "frames"]},
+    {"id": "flat-lay-top-fit", "can": "fit a flat-lay top to the body pose with sleeves following arms and folds transferred from the wearer", "keywords": ["shirt", "top", "tee", "sleeve", "fit", "drape", "folds", "garment"]},
+    {"id": "segmentation", "can": "segment hair, face skin, body skin, clothes and background in a photo or video frame", "keywords": ["segment", "mask", "hair", "skin", "clothes", "background"]},
+    {"id": "light-match", "can": "match an inserted product to the scene's exposure, colour and light direction, with contact shadows", "keywords": ["light", "lighting", "shadow", "colour", "exposure", "relight"]},
+    {"id": "photoreal-edit", "can": "photoreal recreation of a hairstyle, outfit, makeup, nails, eyewear, jewellery, shoes or room change from a catalogue choice or reference photo (through an image-edit provider)", "keywords": ["recreate", "reference", "makeup", "nails", "jewellery", "shoes", "outfit", "edit"]},
+    {"id": "room-recolour", "can": "recolour walls, car paint, swap fabrics and place true-scale furniture in a room or car photo", "keywords": ["paint", "wall", "room", "furniture", "car", "rims", "curtain", "sofa"]},
+    {"id": "own-segnet", "can": "train ISIBUKO's own small segmentation model from zero on authorised data and run it in the browser", "keywords": ["train", "model", "segmentation", "dataset"]}
+  ]
+}
