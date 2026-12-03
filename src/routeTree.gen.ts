@@ -19,6 +19,7 @@ import { Route as RailRouteImport } from './routes/rail'
 import { Route as ScienceRouteImport } from './routes/science'
 import { Route as StudioRouteImport } from './routes/studio'
 import { Route as WardrobeRouteImport } from './routes/wardrobe'
+import { Route as LooksRouteImport } from './routes/looks'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -75,6 +76,11 @@ const WardrobeRoute = WardrobeRouteImport.update({
   path: '/wardrobe',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LooksRoute = LooksRouteImport.update({
+  id: '/looks',
+  path: '/looks',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -88,6 +94,7 @@ export interface FileRoutesByFullPath {
   '/science': typeof ScienceRoute
   '/studio': typeof StudioRoute
   '/wardrobe': typeof WardrobeRoute
+  '/looks': typeof LooksRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/science': typeof ScienceRoute
   '/studio': typeof StudioRoute
   '/wardrobe': typeof WardrobeRoute
+  '/looks': typeof LooksRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -115,6 +123,7 @@ export interface FileRoutesById {
   '/science': typeof ScienceRoute
   '/studio': typeof StudioRoute
   '/wardrobe': typeof WardrobeRoute
+  '/looks': typeof LooksRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -130,6 +139,7 @@ export interface FileRouteTypes {
     | '/science'
     | '/studio'
     | '/wardrobe'
+    | '/looks'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -143,6 +153,7 @@ export interface FileRouteTypes {
     | '/science'
     | '/studio'
     | '/wardrobe'
+    | '/looks'
   id:
     | '__root__'
     | '/'
@@ -156,6 +167,7 @@ export interface FileRouteTypes {
     | '/science'
     | '/studio'
     | '/wardrobe'
+    | '/looks'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -170,6 +182,7 @@ export interface RootRouteChildren {
   ScienceRoute: typeof ScienceRoute
   StudioRoute: typeof StudioRoute
   WardrobeRoute: typeof WardrobeRoute
+  LooksRoute: typeof LooksRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -251,6 +264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WardrobeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/looks': {
+      id: '/looks'
+      path: '/looks'
+      fullPath: '/looks'
+      preLoaderRoute: typeof LooksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -266,6 +286,7 @@ const rootRouteChildren: RootRouteChildren = {
   ScienceRoute: ScienceRoute,
   StudioRoute: StudioRoute,
   WardrobeRoute: WardrobeRoute,
+  LooksRoute: LooksRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

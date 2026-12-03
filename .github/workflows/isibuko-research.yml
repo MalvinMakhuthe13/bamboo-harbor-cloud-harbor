@@ -1,0 +1,64 @@
+# ISIBUKO research engine: studies every night on its own and writes what it learned to the
+# `research/knowledge` branch (knowledge.jsonl, state.json, reports/YYYY-MM-DD.md).
+# It never touches app code, models or production data.
+#
+# Note: GitHub only runs scheduled workflows from the default branch, so this starts once
+# this file is on `main`. Optional repository secrets: GEMINI_API_KEY (smarter extraction),
+# YOUTUBE_API_KEY (video metadata). Without them it still runs on arXiv + GitHub.
+name: isibuko-research
+
+on:
+  schedule:
+    - cron: "17 0 * * *" # 02:17 South African time, daily
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: isibuko-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Self-test
+        working-directory: services/isibuko-research
+        run: python -m unittest -v test_research
+
+      - name: Open the knowledge branch
+        run: |
+          git config user.name "isibuko-research"
+          git config user.email "research@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin research/knowledge >/dev/null; then
+            git fetch --depth 1 origin research/knowledge
+            git worktree add research-data FETCH_HEAD
+            git -C research-data checkout -B research/knowledge
+          else
+            git worktree add --orphan -b research/knowledge research-data
+          fi
+
+      - name: Research
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python services/isibuko-research/research.py run --data research-data --budget 6
+
+      - name: Save what it learned
+        working-directory: research-data
+        run: |
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -m "Research $(date -u +%F)"
+          git push origin research/knowledge
