@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import shutil
 import sys
 import time
@@ -106,6 +107,11 @@ def nightly(home: Path, spec_dir: Path, minutes: float, allow_synthetic=False, l
     for sid in all_specs:
         c = reg.champion(sid)
         lines.append(f"- {sid}: {c['version'] + ' (mean IoU ' + str(round(c['metrics']['miou'], 3)) + ')' if c else 'none yet'}")
+    briefs_path = Path(os.environ.get("ISIBUKO_RESEARCH_DATA", "research-data")) / "factory_briefs.json"
+    if briefs_path.exists():
+        # What platform research says ISIBUKO should learn next, turned into consented capture briefs.
+        for b in json.loads(briefs_path.read_text()).get("briefs", [])[-8:]:
+            requests.append(f"From research ({b['capability']}): collect with consent — {b['collect']} (learned from {b['learned_from']})")
     lines += ["", "## What the factory needs from you", *([f"- {r}" for r in requests] or ["- nothing"])]
     lines += ["", "Promotion is always a person's decision: `python factory.py promote --spec … --version … --by …`."]
     out = home / "reports" / f"{dt.date.today().isoformat()}.md"

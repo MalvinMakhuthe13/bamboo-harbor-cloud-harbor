@@ -6,6 +6,7 @@ platform's official login and API, with the tokens encrypted on your machine.
     python connect.py login youtube              # opens the platform's consent page in your browser
     python connect.py sync --out ../isibuko-factory/factory-home/intake
     python connect.py status | forget <provider>
+    python connect.py ig-id                      # the Instagram account id used for hashtag search
 
 What each connector can lawfully do (and nothing more):
 
@@ -72,7 +73,9 @@ PROVIDERS = {
     "facebook": {
         "auth": f"https://www.facebook.com/{GRAPH}/dialog/oauth",
         "token": f"https://graph.facebook.com/{GRAPH}/oauth/access_token",
-        "scopes": ["pages_show_list", "pages_read_engagement", "pages_read_user_content"],
+        # instagram_basic: Instagram hashtag search + Business Discovery (platform-wide public
+        # content) once Meta approves 'Instagram Public Content Access' in App Review.
+        "scopes": ["pages_show_list", "pages_read_engagement", "pages_read_user_content", "instagram_basic"],
         "client_id_env": "FACEBOOK_APP_ID",
         "client_secret_env": "FACEBOOK_APP_SECRET",
         "pkce": False,
@@ -400,6 +403,13 @@ def main(argv=None):
     elif cmd == "sync":
         out = Path(a[a.index("--out") + 1]) if "--out" in a else Path("intake")
         print(json.dumps(sync(out, vault), indent=1))
+    elif cmd == "ig-id":
+        # The Instagram professional account id that hashtag search runs as.
+        tok = access_token("facebook", vault)
+        for pg in http("GET", f"https://graph.facebook.com/{GRAPH}/me/accounts?" + urllib.parse.urlencode({"fields": "name,instagram_business_account", "access_token": tok})).get("data", []):
+            ig = (pg.get("instagram_business_account") or {}).get("id")
+            print(f"{pg.get('name')}: {ig or 'no linked Instagram professional account'}")
+        print("Set INSTAGRAM_BUSINESS_ID to the id you want ISIBUKO to search as.")
     elif cmd == "forget":
         vault.forget(a[1])
         print(f"{a[1]} disconnected and its token deleted.")

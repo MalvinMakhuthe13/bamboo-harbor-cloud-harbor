@@ -3,8 +3,9 @@
 # It never touches app code, models or production data.
 #
 # Note: GitHub only runs scheduled workflows from the default branch, so this starts once
-# this file is on `main`. Optional repository secrets: GEMINI_API_KEY (smarter extraction),
-# YOUTUBE_API_KEY (video metadata). Without them it still runs on arXiv + GitHub.
+# this file is on `main`. Repository secrets: GEMINI_API_KEY (observation), YOUTUBE_API_KEY
+# (platform-wide YouTube search), META_USER_TOKEN + INSTAGRAM_BUSINESS_ID (Instagram hashtag
+# search, after Meta approves Public Content Access). Without them it runs on arXiv + GitHub.
 name: isibuko-research
 
 on:
@@ -34,7 +35,7 @@ jobs:
 
       - name: Self-test
         working-directory: services/isibuko-research
-        run: python -m unittest -v test_research
+        run: python -m unittest -v test_research test_discover
 
       - name: Open the knowledge branch
         run: |
@@ -54,6 +55,15 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python services/isibuko-research/research.py run --data research-data --budget 6
+
+      - name: Platform research (YouTube, Instagram, Facebook, TikTok links)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          META_USER_TOKEN: ${{ secrets.META_USER_TOKEN }}
+          INSTAGRAM_BUSINESS_ID: ${{ secrets.INSTAGRAM_BUSINESS_ID }}
+          FACEBOOK_PPCA_APPROVED: ${{ vars.FACEBOOK_PPCA_APPROVED }}
+        run: python services/isibuko-research/discover.py run --data research-data --budget 6
 
       - name: Save what it learned
         working-directory: research-data
