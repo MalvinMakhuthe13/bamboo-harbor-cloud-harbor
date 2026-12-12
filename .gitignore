@@ -9,3 +9,9 @@ attachments
 .node_modules.lock
 dist
 *.log
+ml/data
+ml/runs
+ml/.venv
+__pycache__
+*.pt
+*.onnx
