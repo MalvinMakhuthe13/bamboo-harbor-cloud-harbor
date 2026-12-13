@@ -74,6 +74,20 @@ def dilate(mask: torch.Tensor, r: int) -> torch.Tensor:
     return F.max_pool2d(mask[None], 2 * r + 1, 1, r)[0]
 
 
+def head_window(face: torch.Tensor) -> torch.Tensor:
+    """A box around the face where its own hair can be, so hair belonging to
+    other people further away in the photo is not counted as this person's."""
+    h, w = face.shape
+    if face.sum() < 8:
+        return torch.ones_like(face)
+    ys, xs = torch.nonzero(face, as_tuple=True)
+    y0, y1, x0, x1 = ys.min().item(), ys.max().item(), xs.min().item(), xs.max().item()
+    fh, fw = y1 - y0 + 1, x1 - x0 + 1
+    box = torch.zeros_like(face)
+    box[max(0, int(y0 - 1.0 * fh)) : min(h, int(y1 + 2.0 * fh)), max(0, int(x0 - 1.2 * fw)) : min(w, int(x1 + 1.2 * fw))] = 1
+    return box
+
+
 def random_affine(t: torch.Tensor, rot: float, scale: float, shift: float, rng: random.Random):
     """Move a (C, H, W) tensor a little, the error a rough placement makes."""
     a = math.radians(rng.uniform(-rot, rot))
@@ -147,7 +161,7 @@ class FitDataset(PeopleDataset):
             keep = ((y == L.FACE_SKIN) | (y == L.HAIR)).float()[None]
             region = dilate(source, max(1, s // 64))
         else:
-            source = (y == L.HAIR).float()[None]
+            source = (y == L.HAIR).float()[None] * head_window(face[0])[None]
             keep = dilate(face, max(1, s // 128))  # face and real hairline stay
             region = dilate(source, max(2, s // 24))  # room for other lengths
         region = region * (1 - keep)
