@@ -312,7 +312,10 @@ export async function isibukoTryOn(personSrc: string, productSrc: string, catego
       img.data[i * 4] = Math.round(Math.min(1, Math.max(0, out[i])) * 255);
       img.data[i * 4 + 1] = Math.round(Math.min(1, Math.max(0, out[n + i])) * 255);
       img.data[i * 4 + 2] = Math.round(Math.min(1, Math.max(0, out[2 * n + i])) * 255);
-      img.data[i * 4 + 3] = Math.round(((region[i] + soft[i]) / 2) * 255);
+      const px = i % S;
+      const py = Math.floor(i / S);
+      const edge = Math.min(8, px, py, S - 1 - px, S - 1 - py) / 8; // fade at the crop's edge
+      img.data[i * 4 + 3] = Math.round(((region[i] + soft[i]) / 2) * edge * 255);
     }
     pctx.putImageData(img, 0, 0);
 

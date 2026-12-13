@@ -158,6 +158,8 @@ def main():
     out = fit_s.run(None, {k: v.astype(np.float32) for k, v in feeds.items()})[0][0].clip(0, 1)
 
     soft = (region + dilate(region, 1)) / 2
+    ramp = np.minimum(np.arange(s), np.arange(s)[::-1]).clip(0, 8) / 8  # fade at the crop's edge
+    soft = soft * np.minimum(ramp[:, None], ramp[None, :])
     patch = Image.fromarray((out.transpose(1, 2, 0) * 255).astype(np.uint8))
     alpha = Image.fromarray((soft * 255).astype(np.uint8))
     bx = [int(round(v)) for v in box]

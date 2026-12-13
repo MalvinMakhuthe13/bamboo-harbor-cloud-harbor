@@ -94,6 +94,23 @@ The parser agrees with the teacher worst on accessories (0.01) and hair
 (0.38), so hair needs more data before it can be trusted, especially coily,
 braided and locked hair.
 
+### Longer CPU run (2026-12-13, `configs/cpu_long.yaml`)
+
+4,571 labelled CC BY 2.0 photos (4,342 train, 229 held out), 160 px, wider nets.
+Parser 4,000 steps (about 49 min); clothes and wig 3,000 steps each (about 37 min each) on 4 CPU cores.
+
+| Model | Params | Held-out result | First run |
+|---|---|---|---|
+| Parser | 482k | mIoU vs teacher 0.58 (hair 0.63, face 0.73, clothes 0.64) | 0.44 |
+| Clothes fit | 608k | region PSNR 21.0 vs plain paste 13.0 (L1 0.061) | 18.2 |
+| Wig fit | 608k | region PSNR 21.7 vs plain paste 12.6 (L1 0.061) | 19.3 |
+
+ONNX at 160 px: parser 2.0 MB, fit models 2.5 MB each, about 12-13 ms a frame on one CPU.
+These are copied to `public/models/isibuko/` and used by the mirror's "ISIBUKO's own model (beta)" switch
+(`src/lib/tryon/isibuko-engine.ts`). `python -m isibuko_ml.mirror_preview` runs the same steps offline.
+On the shop's mannequin wig photos the bob reads well; braids and long straight hair still come out
+blurred and blocky, because 160 px is small and the training never saw mannequin photos.
+
 ## Run full training on a rented GPU
 
 1. Rent one machine with an NVIDIA GPU with 24 GB or more of memory (for
