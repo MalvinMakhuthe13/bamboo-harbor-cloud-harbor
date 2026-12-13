@@ -1,0 +1,28 @@
+# Full run for one rented GPU with 24 GB or more (for example an RTX 4090,
+# L4 or A10). Use the Open Images train split (see ml/README.md), about
+# 20,000 to 40,000 labelled people after filtering.
+data_dir: data/openimages_train
+out_dir: runs/gpu_full
+device: cuda
+amp: true
+seed: 0
+image_size: 384
+holdout: 0.03
+batch_size: 32
+repeat: 1
+workers: 8
+log_every: 100
+ckpt_every: 2000
+
+parse:
+  width: 24
+  depth: 5
+  lr: 0.002
+  steps: 60000
+
+fit:
+  width: 32
+  depth: 5
+  lr: 0.0015
+  steps: 120000
+  loss_weights: { warp: 0.5, tv: 0.05 }

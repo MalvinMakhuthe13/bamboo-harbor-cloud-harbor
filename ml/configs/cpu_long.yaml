@@ -1,0 +1,27 @@
+# Longer CPU run on the bigger open-photo set: 160 x 160, wider models.
+# Hours on a 4-core CPU. Still a stepping stone to the GPU run, not a final model.
+data_dir: data/openimages
+out_dir: runs/cpu_long
+device: cpu
+cpu_threads: 4
+seed: 0
+image_size: 160
+holdout: 0.05
+batch_size: 12
+repeat: 1
+workers: 2
+log_every: 100
+ckpt_every: 500
+
+parse:
+  width: 16
+  depth: 4
+  lr: 0.003
+  steps: 4000
+
+fit:
+  width: 16
+  depth: 4
+  lr: 0.002
+  steps: 3000
+  loss_weights: { warp: 0.5, tv: 0.05 }

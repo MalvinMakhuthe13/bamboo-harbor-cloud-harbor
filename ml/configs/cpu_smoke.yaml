@@ -1,0 +1,27 @@
+# Small run that fits on a laptop CPU in minutes. It proves the pipeline
+# works end to end; it is far too small to judge try-on quality.
+data_dir: data/openimages
+out_dir: runs/cpu_smoke
+device: cpu
+cpu_threads: 4
+seed: 0
+image_size: 128
+holdout: 0.1
+batch_size: 8
+repeat: 1
+workers: 0
+log_every: 25
+ckpt_every: 1000
+
+parse:
+  width: 12
+  depth: 4
+  lr: 0.003
+  steps: 1500
+
+fit:
+  width: 12
+  depth: 4
+  lr: 0.002
+  steps: 1500
+  loss_weights: { warp: 0.5, tv: 0.05 }

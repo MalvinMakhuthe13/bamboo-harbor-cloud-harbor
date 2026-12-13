@@ -3,6 +3,7 @@ import { Nav } from "@/components/site/Nav";
 import { CATEGORY_LABEL, findProduct } from "@/lib/tryon/catalog";
 import { mintLucyToken } from "@/lib/tryon/lucy";
 import { renderTryOn } from "@/lib/tryon/render-tryon";
+import { isibukoSupports, isibukoTryOn } from "@/lib/tryon/isibuko-engine";
 import { useWardrobe } from "@/lib/tryon/store";
 import type { Category, Product } from "@/lib/tryon/types";
 
@@ -41,6 +42,7 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
   const [camOn, setCamOn] = useState(false);
   const [liveOn, setLiveOn] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [ownModel, setOwnModel] = useState(false);
 
   const pieces = data.products
     .filter((item) => Boolean(item.image))
@@ -219,6 +221,22 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
     setNote(`Putting ${product.name} on the photograph.`);
     try {
       const local = product.image.startsWith("/");
+      if (ownModel) {
+        if (!local || !isibukoSupports(product.category)) {
+          setError("ISIBUKO's own model does wigs and shirts from this shop so far. Turn it off for this piece.");
+          setNote(null);
+          return;
+        }
+        const own = await isibukoTryOn(person, product.image, product.category);
+        if (!own.ok) {
+          setError(own.error);
+          setNote(null);
+          return;
+        }
+        setResult(own.image);
+        setNote(`${product.name} by ISIBUKO's own model, made on this device in ${own.ms} ms. It is an early test model.`);
+        return;
+      }
       const out = await renderTryOn({
         data: {
           person,
@@ -379,6 +397,10 @@ export function MirrorApp({ initialProductId }: { initialProductId?: string }) {
                   Show your photo
                 </button>
               )}
+              <label className="flex min-h-11 items-center gap-2 rounded-full border border-line/60 px-5 text-sm">
+                <input type="checkbox" checked={ownModel} onChange={(event) => setOwnModel(event.target.checked)} />
+                ISIBUKO&apos;s own model (beta)
+              </label>
             </div>
             {error && <p className="mt-3 text-sm text-clay">{error}</p>}
             {note && !error && <p className="mt-3 text-sm text-ink-muted">{note}</p>}
